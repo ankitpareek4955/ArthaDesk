@@ -1,6 +1,6 @@
-# TradeLedger IN — Multi-Broker Indian F&O + Equity Trading Ledger
+# ArthaDesk (TradeLedger IN) — Multi-Broker Indian F&O + Equity Trading Ledger
 
-**TradeLedger IN** is a full-stack Indian Stock Market (F&O + Equity) Multi-Broker Trading Ledger & Capital Management dashboard that unifies **Groww (Primary Account)**, **Upstox**, **Angel One**, and **Zerodha** into a single balanced ledger backed by **Supabase (PostgreSQL + Auth + RLS + Edge Functions)**.
+**ArthaDesk** is a full-stack Indian Stock Market (F&O + Equity) Multi-Broker Trading Ledger & Capital Management dashboard that unifies **Groww (Primary Account)**, **Upstox**, **Angel One**, and **Zerodha** into a single balanced ledger backed by **Supabase (PostgreSQL + Auth + RLS)**.
 
 ---
 
@@ -12,9 +12,9 @@
 - **Broker-Wise Capital & Performance Matrix:** Prominent Groww Primary Desk spotlight (balance, editable margin utilized, free margin, today's P&L) + 4 side-by-side broker comparison cards.
 - **Unified Chronological Running Balance Ledger:** Searchable, filterable table calculating exact per-broker and combined running balances chronologically.
 - **Visual Analytics:** Combined Equity Curve (with optional individual broker curve overlays), Monthly Net P&L Bar Chart, and Segment/Broker Contribution Breakdowns.
-- **Groww API Sync, Report Importers & Backup:**
-  - `sync-groww` Supabase Edge Function + modular stubs for `sync-upstox`, `sync-angelone`, and `sync-zerodha`.
-  - Drag-and-drop parser for **Groww F&O P&L / Stocks P&L `.xlsx`** and CSV reports from **Zerodha Console**, **Upstox**, and **Angel One** with duplicate detection.
+- **100% Free Groww Sync, Report Importers & Backup (₹0 Out-of-the-Box):**
+  - **Sync Groww (Free)** modal with two zero-cost workflows: drag-and-drop **Groww F&O P&L / Stocks P&L `.xlsx` & `.csv`** parser (runs locally in-browser via SheetJS) and a **Quick Daily Snapshot (10-Second Sync)** with smart clipboard paste auto-fill.
+  - CSV/Excel report importer for **Zerodha Console**, **Upstox**, and **Angel One** with duplicate detection.
   - One-click **JSON Backup/Restore** and **CSV Export**.
 - **Instant Guest/Demo Mode:** Pre-loaded realistic multi-broker Indian F&O + Equity sample data in `localStorage` so you can explore the dashboard before connecting Supabase.
 
@@ -23,7 +23,7 @@
 ## Tech Stack
 
 - **Frontend:** React 19, Vite, TypeScript, Tailwind CSS, Lucide Icons, Recharts, SheetJS (`xlsx`), `@supabase/supabase-js`
-- **Backend:** Supabase PostgreSQL, Row Level Security (RLS), Supabase Auth (Email/Password + Google OAuth), Deno Edge Functions
+- **Backend:** Supabase PostgreSQL, Row Level Security (RLS), Supabase Auth (Email/Password + Google OAuth)
 
 ---
 
@@ -62,23 +62,11 @@ npm run dev
 
 ---
 
-## 3. Supabase Edge Functions (Groww Trade API Sync)
+## 3. Free Groww Sync Workflow (No Paid API Required)
 
-Install the [Supabase CLI](https://supabase.com/docs/guides/cli), link your project, set your broker token securely in **Supabase Secrets** (never in frontend `.env`), and deploy:
-
-```bash
-supabase login
-supabase link --project-ref your-project-ref
-
-# Store Groww Trade API token securely in Supabase Secrets
-supabase secrets set GROWW_ACCESS_TOKEN=your_groww_trade_api_token
-
-# Deploy Groww sync + secondary broker stubs
-supabase functions deploy sync-groww
-supabase functions deploy sync-upstox
-supabase functions deploy sync-angelone
-supabase functions deploy sync-zerodha
-```
+ArthaDesk requires **zero paid broker API tokens**:
+1. Click **Sync Groww (Free)** in the dashboard header.
+2. Either drop your exported **Groww F&O / Equity P&L (`.xlsx` or `.csv`)** report from `Groww Profile → Reports`, or use **Quick Daily Snapshot** to paste/enter `Available Cash`, `Margin Used`, `Today's Realized P&L`, and `Charges` in under 10 seconds.
 
 ---
 

@@ -8,6 +8,7 @@ import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
+import { SyncGrowwModal } from "./components/SyncGrowwModal";
 import { TradingCalendar } from "./components/TradingCalendar";
 import { useTradeLedger, type NewEntryInput } from "./hooks/useTradeLedger";
 import { LandingPage } from "./pages/LandingPage";
@@ -44,7 +45,7 @@ export function App() {
     toggleHoliday,
     bulkImportEntries,
     updateBrokerMargin,
-    syncGrowwToday,
+    saveGrowwSnapshot,
     restoreBackupJSON,
     resetDemoData,
     signOut,
@@ -82,7 +83,7 @@ export function App() {
     useState<EnrichedLedgerEntry | null>(null);
 
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [syncingGroww, setSyncingGroww] = useState(false);
+  const [syncGrowwOpen, setSyncGrowwOpen] = useState(false);
 
   const enrichedEntries = useMemo(
     () => enrichLedgerEntries(brokers, entries),
@@ -211,15 +212,6 @@ export function App() {
     }
   };
 
-  const handleSyncGroww = async () => {
-    setSyncingGroww(true);
-    try {
-      await syncGrowwToday();
-    } finally {
-      setSyncingGroww(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
       <HeaderBar
@@ -229,8 +221,7 @@ export function App() {
         onViewChange={setActiveView}
         user={user}
         isDemoMode={isDemoMode}
-        syncingGroww={syncingGroww}
-        onSyncGroww={handleSyncGroww}
+        onOpenSyncGroww={() => setSyncGrowwOpen(true)}
         onOpenQuickTrade={handleOpenQuickTrade}
         onOpenCapitalModal={handleOpenCapitalModal}
         onOpenImportModal={() => setImportModalOpen(true)}
@@ -396,6 +387,15 @@ export function App() {
         onBulkImport={bulkImportEntries}
         onRestoreBackup={restoreBackupJSON}
         onResetDemo={resetDemoData}
+      />
+
+      <SyncGrowwModal
+        isOpen={syncGrowwOpen}
+        onClose={() => setSyncGrowwOpen(false)}
+        entries={entries}
+        growwStats={brokerStats.find((s) => s.broker.broker_name === "Groww")}
+        onBulkImport={bulkImportEntries}
+        onSaveSnapshot={saveGrowwSnapshot}
       />
     </div>
   );

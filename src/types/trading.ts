@@ -150,6 +150,10 @@ export interface ParsedImportRow {
   broker_name: BrokerName;
   entry_type: EntryType;
   segment: SegmentType;
+  symbol?: string;
+  buy_value?: number;
+  sell_value?: number;
+  quantity?: number;
   gross_amount: number;
   charges: number;
   net_amount: number;

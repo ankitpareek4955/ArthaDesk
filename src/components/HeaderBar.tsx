@@ -9,9 +9,9 @@ import {
   LogOut,
   Moon,
   Plus,
-  RefreshCw,
   Sun,
   TrendingUp,
+  Zap,
 } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { useTheme } from "../context/ThemeContext";
@@ -27,8 +27,7 @@ interface HeaderBarProps {
   onViewChange: (view: WorkspaceView) => void;
   user: User | null;
   isDemoMode: boolean;
-  syncingGroww: boolean;
-  onSyncGroww: () => void;
+  onOpenSyncGroww: () => void;
   onOpenQuickTrade: () => void;
   onOpenCapitalModal: () => void;
   onOpenImportModal: () => void;
@@ -63,8 +62,7 @@ export function HeaderBar({
   onViewChange,
   user,
   isDemoMode,
-  syncingGroww,
-  onSyncGroww,
+  onOpenSyncGroww,
   onOpenQuickTrade,
   onOpenCapitalModal,
   onOpenImportModal,
@@ -106,17 +104,12 @@ export function HeaderBar({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={onSyncGroww}
-              disabled={syncingGroww}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
-              title="Sync today's Groww positions & margin"
+              onClick={onOpenSyncGroww}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+              title="Free Groww Sync via Excel/CSV Report or 10-Second Snapshot"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${syncingGroww ? "animate-spin" : ""}`}
-              />
-              <span className="hidden sm:inline">
-                {syncingGroww ? "Syncing..." : "Sync Groww Today"}
-              </span>
+              <Zap className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sync Groww (Free)</span>
             </button>
 
             <button

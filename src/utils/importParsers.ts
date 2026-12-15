@@ -243,11 +243,15 @@ export async function parseBrokerReportFile(
         );
       }
 
+      const buyValue =
+        buyValIdx >= 0 ? Math.abs(parseNumber(row[buyValIdx])) : 0;
+      const sellValue =
+        sellValIdx >= 0 ? Math.abs(parseNumber(row[sellValIdx])) : 0;
+      const quantityVal = qtyIdx >= 0 ? Math.abs(parseNumber(row[qtyIdx])) : 0;
+
       // If report only had gross P&L and no charge columns, estimate charges cleanly
       if (charges === 0 && grossAmount !== 0) {
-        const turnover =
-          (buyValIdx >= 0 ? Math.abs(parseNumber(row[buyValIdx])) : 0) +
-          (sellValIdx >= 0 ? Math.abs(parseNumber(row[sellValIdx])) : 0);
+        const turnover = buyValue + sellValue;
         charges = estimateGrowwCharges({
           segment,
           grossPnl: grossAmount,
@@ -272,6 +276,10 @@ export async function parseBrokerReportFile(
         broker_name: brokerName,
         entry_type: "TRADE",
         segment,
+        symbol: symbolRaw,
+        buy_value: buyValue > 0 ? Number(buyValue.toFixed(2)) : undefined,
+        sell_value: sellValue > 0 ? Number(sellValue.toFixed(2)) : undefined,
+        quantity: quantityVal > 0 ? quantityVal : undefined,
         gross_amount: grossRounded,
         charges: chargesRounded,
         net_amount: netRounded,
@@ -334,6 +342,45 @@ export function exportLedgerToCSV(entries: EnrichedLedgerEntry[]): string {
   ];
 
   return lines.join("\n");
+}
+
+export interface ParsedGrowwSnapshotText {
+  availableCash?: number;
+  marginUsed?: number;
+  todayPnl?: number;
+  charges?: number;
+}
+
+/**
+ * Extracts Groww web dashboard numbers from copied clipboard text
+ * (e.g. "Available Cash ₹1,42,500 Margin Used ₹64,000 Today's P&L +₹5,420 Charges ₹185").
+ */
+export function parseGrowwSnapshotText(raw: string): ParsedGrowwSnapshotText {
+  const result: ParsedGrowwSnapshotText = {};
+  if (!raw.trim()) return result;
+
+  const extractLabeled = (pattern: RegExp): number | undefined => {
+    const m = raw.match(pattern);
+    if (!m || !m[1]) return undefined;
+    const cleaned = m[1].replace(/[₹,\s]/g, "");
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  result.availableCash = extractLabeled(
+    /(?:available\s*(?:cash|balance|margin|for\s*f&o)|cash\s*balance|clear\s*cash)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+  );
+  result.marginUsed = extractLabeled(
+    /(?:margin\s*(?:used|utili[sz]ed)|used\s*margin)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+  );
+  result.todayPnl = extractLabeled(
+    /(?:today(?:'s|s)?\s*(?:realis?ed\s*)?p&l|realis?ed\s*p&l|total\s*p&l|net\s*p&l|p&l)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+  );
+  result.charges = extractLabeled(
+    /(?:charges|brokerage(?:\s*&\s*taxes)?|taxes)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+  );
+
+  return result;
 }
 
 export function downloadTextFile(

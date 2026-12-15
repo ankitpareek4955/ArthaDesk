@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   DEMO_BROKERS,
@@ -6,14 +6,15 @@ import {
   DEMO_USER_ID,
 } from "../data/demoData";
 import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
-import type {
-  BrokerAccount,
-  BrokerName,
-  EntryType,
-  LedgerEntry,
-  ParsedImportRow,
+import {
+  BROKER_ORDER,
+  type BrokerAccount,
+  type BrokerName,
+  type EntryType,
+  type LedgerEntry,
+  type ParsedImportRow,
+  type SegmentType,
 } from "../types/trading";
-import { getTodayIST } from "../utils/formatters";
 import { sortBrokersGrowwFirst } from "../utils/ledgerAnalytics";
 
 const STORAGE_KEY = "tradeledger_in_demo_v1";
@@ -21,6 +22,39 @@ const STORAGE_KEY = "tradeledger_in_demo_v1";
 interface StoredDemoState {
   brokers: BrokerAccount[];
   entries: LedgerEntry[];
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "message" in err &&
+    typeof (err as { message?: unknown }).message === "string"
+  ) {
+    return (err as { message: string }).message;
+  }
+  return fallback;
+}
+
+function normalizeBrokerRows(rows: BrokerAccount[]): BrokerAccount[] {
+  return sortBrokersGrowwFirst(
+    rows.map((b) => ({
+      ...b,
+      initial_capital: Number(b.initial_capital ?? 0),
+      margin_utilized: Number(b.margin_utilized ?? 0),
+    })),
+  );
+}
+
+function normalizeEntryRows(rows: LedgerEntry[]): LedgerEntry[] {
+  return rows.map((e) => ({
+    ...e,
+    gross_amount: Number(e.gross_amount ?? 0),
+    charges: Number(e.charges ?? 0),
+    net_amount: Number(e.net_amount ?? 0),
+    tags: Array.isArray(e.tags) ? e.tags : [],
+  }));
 }
 
 function loadDemoState(): StoredDemoState {
@@ -34,8 +68,8 @@ function loadDemoState(): StoredDemoState {
         Array.isArray(parsed.entries)
       ) {
         return {
-          brokers: sortBrokersGrowwFirst(parsed.brokers),
-          entries: parsed.entries,
+          brokers: normalizeBrokerRows(parsed.brokers),
+          entries: normalizeEntryRows(parsed.entries),
         };
       }
     }
@@ -43,8 +77,8 @@ function loadDemoState(): StoredDemoState {
     // Fallback to initial seed
   }
   return {
-    brokers: sortBrokersGrowwFirst(DEMO_BROKERS),
-    entries: DEMO_LEDGER_ENTRIES,
+    brokers: normalizeBrokerRows(DEMO_BROKERS),
+    entries: normalizeEntryRows(DEMO_LEDGER_ENTRIES),
   };
 }
 
@@ -68,6 +102,17 @@ export interface NewEntryInput {
   external_ref?: string | null;
 }
 
+export interface GrowwSnapshotInput {
+  date: string;
+  availableCash: number | null;
+  marginUsed: number | null;
+  todayRealizedPnl: number | null;
+  charges: number;
+  segment: SegmentType;
+  notes?: string;
+  syncBalanceToCashPlusMargin: boolean;
+}
+
 export function useTradeLedger() {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
@@ -83,6 +128,9 @@ export function useTradeLedger() {
     message: string;
   } | null>(null);
 
+  const inFlightFetchRef = useRef<Promise<void> | null>(null);
+  const lastFetchedUserIdRef = useRef<string | null>(null);
+
   const isDemoMode = !user;
 
   const notify = useCallback(
@@ -92,7 +140,6 @@ export function useTradeLedger() {
     [],
   );
 
-  // Persist demo state whenever in guest mode
   useEffect(() => {
     if (isDemoMode) {
       saveDemoState({ brokers, entries });
@@ -100,55 +147,87 @@ export function useTradeLedger() {
   }, [isDemoMode, brokers, entries]);
 
   const fetchSupabaseData = useCallback(
-    async (activeUser: User) => {
+    async (activeUser: User, force = false) => {
       if (!supabase) return;
-      setDataLoading(true);
-      try {
-        // Ensure all 4 broker accounts exist (Groww primary)
-        let { data: brokerRows, error: brokerErr } = await supabase
-          .from("broker_accounts")
-          .select("*")
-          .eq("user_id", activeUser.id);
-
-        if (brokerErr) throw brokerErr;
-
-        if (!brokerRows || brokerRows.length === 0) {
-          const { data: seeded, error: rpcErr } = await supabase.rpc(
-            "ensure_user_brokers",
-          );
-          if (rpcErr) throw rpcErr;
-          brokerRows = seeded ?? [];
-        }
-
-        const { data: ledgerRows, error: ledgerErr } = await supabase
-          .from("ledger_entries")
-          .select("*")
-          .eq("user_id", activeUser.id)
-          .order("entry_date", { ascending: true })
-          .order("created_at", { ascending: true });
-
-        if (ledgerErr) throw ledgerErr;
-
-        setBrokers(sortBrokersGrowwFirst(brokerRows as BrokerAccount[]));
-        setEntries(
-          ((ledgerRows ?? []) as LedgerEntry[]).map((e) => ({
-            ...e,
-            gross_amount: Number(e.gross_amount),
-            charges: Number(e.charges),
-            net_amount: Number(e.net_amount),
-            tags: Array.isArray(e.tags) ? e.tags : [],
-          })),
-        );
-      } catch (err) {
-        notify(
-          "error",
-          err instanceof Error
-            ? err.message
-            : "Failed to load Supabase ledger data.",
-        );
-      } finally {
-        setDataLoading(false);
+      if (
+        !force &&
+        inFlightFetchRef.current &&
+        lastFetchedUserIdRef.current === activeUser.id
+      ) {
+        return inFlightFetchRef.current;
       }
+
+      lastFetchedUserIdRef.current = activeUser.id;
+
+      const task = (async () => {
+        setDataLoading(true);
+        try {
+          // 1. Fetch existing broker accounts for auth.uid()
+          let { data: brokerRows, error: brokerErr } = await supabase
+            .from("broker_accounts")
+            .select("*")
+            .eq("user_id", activeUser.id);
+
+          if (brokerErr) throw brokerErr;
+
+          // 2. Auto-seed any missing default brokers directly via RLS upsert
+          const existingNames = new Set(
+            (brokerRows ?? []).map((b) => b.broker_name as BrokerName),
+          );
+          const missingBrokers = BROKER_ORDER.filter(
+            (name) => !existingNames.has(name),
+          ).map((broker_name) => ({
+            user_id: activeUser.id,
+            broker_name,
+            is_primary: broker_name === "Groww",
+            initial_capital: 0,
+            margin_utilized: 0,
+          }));
+
+          if (missingBrokers.length > 0) {
+            const { error: upsertErr } = await supabase
+              .from("broker_accounts")
+              .upsert(missingBrokers, {
+                onConflict: "user_id,broker_name",
+                ignoreDuplicates: true,
+              });
+
+            if (upsertErr) throw upsertErr;
+
+            const { data: reloadedBrokers, error: reloadErr } = await supabase
+              .from("broker_accounts")
+              .select("*")
+              .eq("user_id", activeUser.id);
+
+            if (reloadErr) throw reloadErr;
+            brokerRows = reloadedBrokers ?? [];
+          }
+
+          // 3. Fetch user's ledger entries chronologically
+          const { data: ledgerRows, error: ledgerErr } = await supabase
+            .from("ledger_entries")
+            .select("*")
+            .eq("user_id", activeUser.id)
+            .order("entry_date", { ascending: true })
+            .order("created_at", { ascending: true });
+
+          if (ledgerErr) throw ledgerErr;
+
+          setBrokers(normalizeBrokerRows((brokerRows ?? []) as BrokerAccount[]));
+          setEntries(normalizeEntryRows((ledgerRows ?? []) as LedgerEntry[]));
+        } catch (err) {
+          notify(
+            "error",
+            getErrorMessage(err, "Failed to load Supabase ledger data."),
+          );
+        } finally {
+          setDataLoading(false);
+          inFlightFetchRef.current = null;
+        }
+      })();
+
+      inFlightFetchRef.current = task;
+      return task;
     },
     [notify],
   );
@@ -172,12 +251,17 @@ export function useTradeLedger() {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
         const nextUser = session?.user ?? null;
         setUser(nextUser);
         if (nextUser) {
-          fetchSupabaseData(nextUser);
+          if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+            fetchSupabaseData(nextUser, true);
+          } else {
+            fetchSupabaseData(nextUser);
+          }
         } else {
+          lastFetchedUserIdRef.current = null;
           const demo = loadDemoState();
           setBrokers(demo.brokers);
           setEntries(demo.entries);
@@ -254,16 +338,11 @@ export function useTradeLedger() {
         .single();
 
       if (error) {
-        notify("error", error.message);
+        notify("error", getErrorMessage(error, "Failed to save entry."));
         throw error;
       }
 
-      const row = {
-        ...(data as LedgerEntry),
-        gross_amount: Number(data.gross_amount),
-        charges: Number(data.charges),
-        net_amount: Number(data.net_amount),
-      };
+      const row = normalizeEntryRows([data as LedgerEntry])[0];
       setEntries((prev) => [...prev, row]);
       notify("success", `Saved ${input.entry_type.toLowerCase()} to Supabase.`);
       return row;
@@ -321,22 +400,12 @@ export function useTradeLedger() {
         .single();
 
       if (error) {
-        notify("error", error.message);
+        notify("error", getErrorMessage(error, "Failed to update entry."));
         throw error;
       }
 
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === id
-            ? {
-                ...(data as LedgerEntry),
-                gross_amount: Number(data.gross_amount),
-                charges: Number(data.charges),
-                net_amount: Number(data.net_amount),
-              }
-            : e,
-        ),
-      );
+      const updatedRow = normalizeEntryRows([data as LedgerEntry])[0];
+      setEntries((prev) => prev.map((e) => (e.id === id ? updatedRow : e)));
       notify("success", "Updated entry in Supabase.");
     },
     [isDemoMode, user, notify],
@@ -357,7 +426,7 @@ export function useTradeLedger() {
         .eq("user_id", user.id);
 
       if (error) {
-        notify("error", error.message);
+        notify("error", getErrorMessage(error, "Failed to delete entry."));
         throw error;
       }
 
@@ -453,19 +522,16 @@ export function useTradeLedger() {
         .select();
 
       if (error) {
-        notify("error", error.message);
+        notify("error", getErrorMessage(error, "Bulk import failed."));
         throw error;
       }
 
-      const inserted = ((data ?? []) as LedgerEntry[]).map((e) => ({
-        ...e,
-        gross_amount: Number(e.gross_amount),
-        charges: Number(e.charges),
-        net_amount: Number(e.net_amount),
-      }));
-
+      const inserted = normalizeEntryRows((data ?? []) as LedgerEntry[]);
       setEntries((prev) => [...prev, ...inserted]);
-      notify("success", `Imported ${inserted.length} new trade(s) to Supabase.`);
+      notify(
+        "success",
+        `Imported ${inserted.length} new trade(s) to Supabase.`,
+      );
       return inserted.length;
     },
     [brokers, primaryBroker, isDemoMode, user, notify],
@@ -491,7 +557,7 @@ export function useTradeLedger() {
         .eq("user_id", user.id);
 
       if (error) {
-        notify("error", error.message);
+        notify("error", getErrorMessage(error, "Failed to update margin."));
         throw error;
       }
       setBrokers((prev) =>
@@ -504,54 +570,118 @@ export function useTradeLedger() {
     [isDemoMode, user, notify],
   );
 
-  const syncGrowwToday = useCallback(async () => {
-    const today = getTodayIST();
+  /**
+   * 100% Free 10-Second Groww Snapshot Sync:
+   * - Logs today's realized P&L + charges (if provided) under Groww
+   * - Updates Groww margin_utilized
+   * - Optionally syncs Groww initial_capital so Groww Balance = Available Cash + Margin Used
+   */
+  const saveGrowwSnapshot = useCallback(
+    async (input: GrowwSnapshotInput) => {
+      const groww =
+        brokers.find((b) => b.broker_name === "Groww") ?? primaryBroker;
+      if (!groww) return;
 
-    if (isDemoMode || !supabase || !user) {
-      // Guest/Demo preview of Groww API sync (idempotent per day)
-      if (!primaryBroker) return;
-      const demoRef = `groww_sync_${today}_NIFTY_F&O`;
-      const alreadySynced = entries.some((e) => e.external_ref === demoRef);
-      if (alreadySynced) {
-        notify(
-          "info",
-          `Groww positions for ${today} are already synced (0 duplicates added).`,
-        );
-        return;
+      let nextEntries = [...entries];
+
+      // 1. Log today's realized P&L trade if provided
+      if (
+        input.todayRealizedPnl !== null &&
+        (input.todayRealizedPnl !== 0 || input.charges > 0)
+      ) {
+        const created = await addEntry({
+          broker_id: groww.id,
+          entry_date: input.date,
+          entry_type: "TRADE",
+          segment: input.segment,
+          gross_amount: input.todayRealizedPnl,
+          charges: Math.max(0, input.charges),
+          notes: input.notes?.trim() || `Groww Daily Snapshot (${input.segment})`,
+          tags: ["groww-snapshot"],
+          external_ref: `groww_snapshot_${input.date}_${Date.now()}`,
+        });
+        if (created) {
+          nextEntries = [...nextEntries, created];
+        }
       }
-      await addEntry({
-        broker_id: primaryBroker.id,
-        entry_date: today,
-        entry_type: "TRADE",
-        segment: "NIFTY F&O",
-        gross_amount: 4250,
-        charges: 138.4,
-        notes: "Auto-synced from Groww Trade API (Demo simulation: NIFTY CE scalp)",
-        tags: ["groww-api-sync"],
-        external_ref: demoRef,
-      });
-      return;
-    }
 
-    const { data, error } = await supabase.functions.invoke("sync-groww", {
-      body: { date: today },
-    });
+      // 2. Compute updated margin_utilized and optional initial_capital sync
+      const nextMargin =
+        input.marginUsed !== null
+          ? Math.max(0, Number(input.marginUsed.toFixed(2)))
+          : groww.margin_utilized;
 
-    if (error) {
-      notify(
-        "error",
-        error.message ||
-          "Groww Edge Function sync failed. Verify GROWW_ACCESS_TOKEN in Supabase Secrets.",
-      );
-      return;
-    }
+      let nextInitialCapital = groww.initial_capital;
+      if (input.syncBalanceToCashPlusMargin && input.availableCash !== null) {
+        const targetTotalBalance = Math.max(
+          0,
+          input.availableCash + nextMargin,
+        );
+        const growwEntries = nextEntries.filter((e) => e.broker_id === groww.id);
+        let deposits = 0;
+        let withdrawals = 0;
+        let netPnl = 0;
+        for (const e of growwEntries) {
+          if (e.entry_type === "DEPOSIT") deposits += Math.abs(e.net_amount);
+          else if (e.entry_type === "WITHDRAWAL")
+            withdrawals += Math.abs(e.net_amount);
+          else if (e.entry_type === "TRADE") netPnl += e.net_amount;
+        }
+        nextInitialCapital = Number(
+          Math.max(
+            0,
+            targetTotalBalance - (deposits - withdrawals) - netPnl,
+          ).toFixed(2),
+        );
+      }
 
-    await fetchSupabaseData(user);
-    notify(
-      "success",
-      `Groww Sync complete: ${data?.insertedCount ?? 0} new position(s) logged, ${data?.skippedDuplicates ?? 0} skipped.`,
-    );
-  }, [isDemoMode, user, primaryBroker, entries, addEntry, notify, fetchSupabaseData]);
+      if (isDemoMode || !supabase || !user) {
+        setBrokers((prev) =>
+          prev.map((b) =>
+            b.id === groww.id
+              ? {
+                  ...b,
+                  margin_utilized: nextMargin,
+                  initial_capital: nextInitialCapital,
+                }
+              : b,
+          ),
+        );
+      } else {
+        const { error } = await supabase
+          .from("broker_accounts")
+          .update({
+            margin_utilized: nextMargin,
+            initial_capital: nextInitialCapital,
+          })
+          .eq("id", groww.id)
+          .eq("user_id", user.id);
+
+        if (error) {
+          notify(
+            "error",
+            getErrorMessage(error, "Failed to update Groww balance."),
+          );
+          throw error;
+        }
+
+        setBrokers((prev) =>
+          prev.map((b) =>
+            b.id === groww.id
+              ? {
+                  ...b,
+                  margin_utilized: nextMargin,
+                  initial_capital: nextInitialCapital,
+                }
+              : b,
+          ),
+        );
+      }
+
+      notify("success", "Groww snapshot synced to desk.");
+    },
+    [brokers, primaryBroker, entries, addEntry, isDemoMode, user, notify],
+  );
 
   const restoreBackupJSON = useCallback(
     async (rawJson: string, mode: "merge" | "replace") => {
@@ -565,9 +695,9 @@ export function useTradeLedger() {
 
       if (isDemoMode || !supabase || !user) {
         if (mode === "replace") {
-          setEntries(parsed.entries);
+          setEntries(normalizeEntryRows(parsed.entries));
           if (Array.isArray(parsed.brokers) && parsed.brokers.length > 0) {
-            setBrokers(sortBrokersGrowwFirst(parsed.brokers));
+            setBrokers(normalizeBrokerRows(parsed.brokers));
           }
           notify(
             "success",
@@ -576,13 +706,14 @@ export function useTradeLedger() {
           return;
         }
         const existingIds = new Set(entries.map((e) => e.id));
-        const toAdd = parsed.entries.filter((e) => !existingIds.has(e.id));
+        const toAdd = normalizeEntryRows(
+          parsed.entries.filter((e) => !existingIds.has(e.id)),
+        );
         setEntries((prev) => [...prev, ...toAdd]);
         notify("success", `Merged ${toAdd.length} new entries from backup.`);
         return;
       }
 
-      // Map broker_name or old broker_id to current user's broker accounts
       const sourceBrokerNameById = new Map<string, BrokerName>();
       for (const b of parsed.brokers ?? []) {
         sourceBrokerNameById.set(b.id, b.broker_name);
@@ -620,17 +751,26 @@ export function useTradeLedger() {
       });
       if (error) throw error;
 
-      await fetchSupabaseData(user);
+      await fetchSupabaseData(user, true);
       notify("success", `Restored ${payload.length} entries to Supabase.`);
     },
-    [isDemoMode, user, brokers, entries, primaryBroker, notify, fetchSupabaseData],
+    [
+      isDemoMode,
+      user,
+      brokers,
+      entries,
+      primaryBroker,
+      notify,
+      fetchSupabaseData,
+    ],
   );
 
   const resetDemoData = useCallback(() => {
-    const freshBrokers = sortBrokersGrowwFirst(DEMO_BROKERS);
+    const freshBrokers = normalizeBrokerRows(DEMO_BROKERS);
+    const freshEntries = normalizeEntryRows(DEMO_LEDGER_ENTRIES);
     setBrokers(freshBrokers);
-    setEntries(DEMO_LEDGER_ENTRIES);
-    saveDemoState({ brokers: freshBrokers, entries: DEMO_LEDGER_ENTRIES });
+    setEntries(freshEntries);
+    saveDemoState({ brokers: freshBrokers, entries: freshEntries });
     notify("info", "Demo dataset reset to defaults.");
   }, [notify]);
 
@@ -657,7 +797,7 @@ export function useTradeLedger() {
     toggleHoliday,
     bulkImportEntries,
     updateBrokerMargin,
-    syncGrowwToday,
+    saveGrowwSnapshot,
     restoreBackupJSON,
     resetDemoData,
     signOut,
