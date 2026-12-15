@@ -445,7 +445,7 @@ export function LandingPage({
             </button>
 
             <a
-              href="https://github.com/ankitpareek4955/artha-desk"
+              href="https://github.com/ankitpareek4955/ArthaDesk"
               target="_blank"
               rel="noreferrer"
               className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:border-white/25 dark:hover:text-white sm:inline-flex"
@@ -796,13 +796,13 @@ export function LandingPage({
             </strong>
           </span>
           <a
-            href="https://github.com/ankitpareek4955/artha-desk"
+            href="https://github.com/ankitpareek4955/ArthaDesk"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
           >
             <Github className="h-3.5 w-3.5" />
-            <span>github.com/ankitpareek4955/artha-desk</span>
+            <span>github.com/ankitpareek4955/ArthaDesk</span>
           </a>
         </div>
       </footer>
