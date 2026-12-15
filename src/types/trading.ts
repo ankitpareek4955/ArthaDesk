@@ -1,0 +1,160 @@
+export type BrokerName = "Groww" | "Upstox" | "Angel One" | "Zerodha";
+
+export type BrokerFilter = "ALL" | BrokerName;
+
+export type EntryType = "TRADE" | "DEPOSIT" | "WITHDRAWAL" | "HOLIDAY";
+
+export type SegmentType =
+  | "NIFTY F&O"
+  | "BANKNIFTY F&O"
+  | "SENSEX F&O"
+  | "Stock Options"
+  | "Equity Intraday"
+  | "Equity Delivery";
+
+export const BROKER_ORDER: BrokerName[] = [
+  "Groww",
+  "Upstox",
+  "Angel One",
+  "Zerodha",
+];
+
+export const SEGMENTS: SegmentType[] = [
+  "NIFTY F&O",
+  "BANKNIFTY F&O",
+  "SENSEX F&O",
+  "Stock Options",
+  "Equity Intraday",
+  "Equity Delivery",
+];
+
+export interface BrokerAccount {
+  id: string;
+  user_id: string;
+  broker_name: BrokerName;
+  is_primary: boolean;
+  initial_capital: number;
+  margin_utilized: number;
+  created_at: string;
+}
+
+export interface LedgerEntry {
+  id: string;
+  user_id: string;
+  broker_id: string;
+  entry_date: string; // YYYY-MM-DD
+  entry_type: EntryType;
+  segment: string | null;
+  gross_amount: number;
+  charges: number;
+  net_amount: number;
+  notes: string | null;
+  tags: string[];
+  external_ref?: string | null;
+  created_at: string;
+}
+
+export interface EnrichedLedgerEntry extends LedgerEntry {
+  broker_name: BrokerName;
+  broker_running_balance: number;
+  combined_total_balance: number;
+}
+
+export interface BrokerStats {
+  broker: BrokerAccount;
+  depositedCapital: number;
+  withdrawals: number;
+  netCapital: number;
+  grossPnl: number;
+  totalCharges: number;
+  netPnl: number;
+  currentBalance: number;
+  marginUtilized: number;
+  availableCash: number;
+  roiPct: number;
+  winDays: number;
+  lossDays: number;
+  tradingDays: number;
+  winRatePct: number;
+  avgWin: number;
+  avgLoss: number;
+  tradeCount: number;
+  todayNetPnl: number;
+}
+
+export interface KpiSummary {
+  currentTotalBalance: number;
+  netDepositedCapital: number;
+  totalDeposits: number;
+  totalWithdrawals: number;
+  grossTradingPnl: number;
+  totalCharges: number;
+  netTradingPnl: number;
+  roiPct: number;
+  winDays: number;
+  lossDays: number;
+  tradingDays: number;
+  winRatePct: number;
+  avgWin: number;
+  avgLoss: number;
+  todayNetPnl: number;
+}
+
+export interface DailyCellSummary {
+  date: string;
+  netPnl: number;
+  grossPnl: number;
+  charges: number;
+  tradeCount: number;
+  deposits: number;
+  withdrawals: number;
+  hasCapitalFlow: boolean;
+  isHoliday: boolean;
+  holidayName: string | null;
+  entries: EnrichedLedgerEntry[];
+}
+
+export interface EquityCurvePoint {
+  date: string;
+  label: string;
+  Combined: number;
+  Groww: number;
+  Upstox: number;
+  "Angel One": number;
+  Zerodha: number;
+  netTradingCum: number;
+}
+
+export interface MonthlyPnlPoint {
+  monthKey: string; // YYYY-MM
+  label: string; // e.g., Oct 26
+  netPnl: number;
+  grossPnl: number;
+  charges: number;
+  trades: number;
+}
+
+export interface SegmentContributionPoint {
+  segment: string;
+  netPnl: number;
+  grossPnl: number;
+  charges: number;
+  trades: number;
+  winTrades: number;
+  lossTrades: number;
+  winRatePct: number;
+}
+
+export interface ParsedImportRow {
+  entry_date: string;
+  broker_name: BrokerName;
+  entry_type: EntryType;
+  segment: SegmentType;
+  gross_amount: number;
+  charges: number;
+  net_amount: number;
+  notes: string;
+  tags: string[];
+  external_ref: string;
+  isDuplicate?: boolean;
+}

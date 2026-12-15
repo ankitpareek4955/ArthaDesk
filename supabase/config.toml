@@ -1,0 +1,13 @@
+project_id = "tradeledger-in"
+
+[functions.sync-groww]
+verify_jwt = true
+
+[functions.sync-upstox]
+verify_jwt = true
+
+[functions.sync-angelone]
+verify_jwt = true
+
+[functions.sync-zerodha]
+verify_jwt = true

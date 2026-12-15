@@ -1,0 +1,319 @@
+import { useMemo, useState } from "react";
+import { ArrowDownUp, Edit2, Search, Trash2 } from "lucide-react";
+import {
+  BROKER_ORDER,
+  SEGMENTS,
+  type BrokerFilter,
+  type EnrichedLedgerEntry,
+  type EntryType,
+} from "../types/trading";
+import { formatDateIN, formatINR } from "../utils/formatters";
+import { getEntrySignedImpact } from "../utils/ledgerAnalytics";
+import { BrokerBadge } from "./BrokerBadge";
+
+interface LedgerTableProps {
+  enrichedEntries: EnrichedLedgerEntry[];
+  activeFilter: BrokerFilter;
+  onEditEntry: (entry: EnrichedLedgerEntry) => void;
+  onDeleteEntry: (id: string) => void;
+}
+
+const ENTRY_BADGES: Record<EntryType, string> = {
+  TRADE:
+    "border-slate-200 bg-slate-100 text-slate-700 dark:border-[#242A37] dark:bg-[#161B24] dark:text-slate-300",
+  DEPOSIT:
+    "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300",
+  WITHDRAWAL:
+    "border-indigo-200 bg-indigo-50/70 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/8 dark:text-indigo-200",
+  HOLIDAY:
+    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300",
+};
+
+export function LedgerTable({
+  enrichedEntries,
+  activeFilter,
+  onEditEntry,
+  onDeleteEntry,
+}: LedgerTableProps) {
+  const [search, setSearch] = useState("");
+  const [brokerOverride, setBrokerOverride] = useState<string>("SYNC");
+  const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [segmentFilter, setSegmentFilter] = useState<string>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [newestFirst, setNewestFirst] = useState(true);
+
+  const effectiveBrokerFilter =
+    brokerOverride === "SYNC" ? activeFilter : brokerOverride;
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = enrichedEntries.filter((e) => {
+      if (
+        effectiveBrokerFilter !== "ALL" &&
+        e.broker_name !== effectiveBrokerFilter
+      ) {
+        return false;
+      }
+      if (typeFilter !== "ALL" && e.entry_type !== typeFilter) return false;
+      if (segmentFilter !== "ALL" && e.segment !== segmentFilter) return false;
+      if (dateFrom && e.entry_date < dateFrom) return false;
+      if (dateTo && e.entry_date > dateTo) return false;
+      if (q) {
+        const hay = `${e.broker_name} ${e.entry_type} ${e.segment ?? ""} ${e.notes ?? ""} ${(e.tags ?? []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return newestFirst ? [...list].reverse() : list;
+  }, [
+    enrichedEntries,
+    effectiveBrokerFilter,
+    typeFilter,
+    segmentFilter,
+    dateFrom,
+    dateTo,
+    search,
+    newestFirst,
+  ]);
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-3.5 dark:border-[#1A1F29]">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Running Balance Ledger
+            </h2>
+            <span className="font-num rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-[#161B24] dark:text-slate-400">
+              {filteredRows.length} / {enrichedEntries.length}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setNewestFirst((v) => !v)}
+            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-300 dark:hover:border-[#30384A] dark:hover:text-white"
+          >
+            <ArrowDownUp className="h-3.5 w-3.5" />
+            {newestFirst ? "Newest First" : "Oldest First"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="relative lg:col-span-2">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search symbol, note, tag..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+            />
+          </div>
+
+          <select
+            value={brokerOverride}
+            onChange={(e) => setBrokerOverride(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:focus:border-[#00D09C]/60"
+          >
+            <option value="SYNC">
+              Broker: {activeFilter === "ALL" ? "All (Global)" : activeFilter}
+            </option>
+            <option value="ALL">All Brokers</option>
+            {BROKER_ORDER.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:focus:border-[#00D09C]/60"
+          >
+            <option value="ALL">All Types</option>
+            <option value="TRADE">TRADE</option>
+            <option value="DEPOSIT">DEPOSIT</option>
+            <option value="WITHDRAWAL">WITHDRAWAL</option>
+            <option value="HOLIDAY">HOLIDAY</option>
+          </select>
+
+          <select
+            value={segmentFilter}
+            onChange={(e) => setSegmentFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:focus:border-[#00D09C]/60"
+          >
+            <option value="ALL">All Segments</option>
+            {SEGMENTS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1">
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              title="From Date"
+              className="w-1/2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-300 dark:focus:border-[#00D09C]/60"
+            />
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              title="To Date"
+              className="w-1/2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-300 dark:focus:border-[#00D09C]/60"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[960px] border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-[#1A1F29]">
+              <th className="py-2.5 pr-3">Date</th>
+              <th className="px-3 py-2.5">Broker</th>
+              <th className="px-3 py-2.5">Type</th>
+              <th className="px-3 py-2.5">Segment / Note</th>
+              <th className="px-3 py-2.5 text-right">Gross</th>
+              <th className="px-3 py-2.5 text-right">Charges</th>
+              <th className="px-3 py-2.5 text-right">Net Impact</th>
+              <th className="px-3 py-2.5 text-right">Broker Bal</th>
+              <th className="px-3 py-2.5 text-right">Combined Bal</th>
+              <th className="py-2.5 pl-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-[#171B24]">
+            {filteredRows.length === 0 ? (
+              <tr>
+                <td colSpan={10} className="py-10 text-center text-slate-500">
+                  No ledger entries match the current filters.
+                </td>
+              </tr>
+            ) : (
+              filteredRows.map((row) => {
+                const impact = getEntrySignedImpact(row);
+                const isHoliday = row.entry_type === "HOLIDAY";
+                const isCapFlow =
+                  row.entry_type === "DEPOSIT" ||
+                  row.entry_type === "WITHDRAWAL";
+
+                return (
+                  <tr
+                    key={row.id}
+                    className="group transition hover:bg-slate-50 dark:hover:bg-[#141822]"
+                  >
+                    <td className="font-num whitespace-nowrap py-2.5 pr-3 text-slate-700 dark:text-slate-300">
+                      {formatDateIN(row.entry_date)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      {isHoliday ? (
+                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300/80">
+                          NSE / BSE
+                        </span>
+                      ) : (
+                        <BrokerBadge broker={row.broker_name} />
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <span
+                        className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                          ENTRY_BADGES[row.entry_type]
+                        }`}
+                      >
+                        {row.entry_type}
+                      </span>
+                    </td>
+                    <td className="max-w-[290px] px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {row.segment && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-[#181D27] dark:text-slate-300">
+                            {row.segment}
+                          </span>
+                        )}
+                        <span className="truncate text-slate-800 dark:text-slate-200">
+                          {row.notes || "—"}
+                        </span>
+                      </div>
+                      {row.tags && row.tags.length > 0 && (
+                        <div className="mt-0.5 flex flex-wrap gap-1">
+                          {row.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="text-[10px] text-slate-400 dark:text-slate-500"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right text-slate-700 dark:text-slate-300">
+                      {isHoliday
+                        ? "—"
+                        : formatINR(row.gross_amount, {
+                            showSign: row.entry_type === "TRADE",
+                          })}
+                    </td>
+                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right text-amber-700 dark:text-amber-300/90">
+                      {row.charges > 0 ? `-${formatINR(row.charges)}` : "—"}
+                    </td>
+                    <td
+                      className={`font-num whitespace-nowrap px-3 py-2.5 text-right font-semibold ${
+                        isHoliday
+                          ? "text-amber-600 dark:text-amber-400"
+                          : isCapFlow
+                          ? "text-indigo-600 dark:text-indigo-300"
+                          : impact >= 0
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {isHoliday
+                        ? "Closed"
+                        : formatINR(impact, { showSign: true })}
+                    </td>
+                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right text-slate-700 dark:text-slate-200">
+                      {isHoliday
+                        ? "—"
+                        : formatINR(row.broker_running_balance)}
+                    </td>
+                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right font-semibold text-slate-900 dark:text-white">
+                      {formatINR(row.combined_total_balance)}
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pl-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onEditEntry(row)}
+                          className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-emerald-600 dark:text-slate-500 dark:hover:bg-[#1B202C] dark:hover:text-[#00D09C]"
+                          title="Edit entry"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteEntry(row.id)}
+                          className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-red-600 dark:text-slate-500 dark:hover:bg-[#1B202C] dark:hover:text-red-400"
+                          title="Delete entry"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

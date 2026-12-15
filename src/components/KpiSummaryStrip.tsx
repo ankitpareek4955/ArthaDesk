@@ -1,0 +1,181 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import type { BrokerFilter, BrokerStats, KpiSummary } from "../types/trading";
+import { formatINR, formatPct } from "../utils/formatters";
+import { BrokerBadge } from "./BrokerBadge";
+
+interface KpiSummaryStripProps {
+  kpi: KpiSummary;
+  brokerStats: BrokerStats[];
+  activeFilter: BrokerFilter;
+}
+
+export function KpiSummaryStrip({
+  kpi,
+  brokerStats,
+  activeFilter,
+}: KpiSummaryStripProps) {
+  const [showBreakdown, setShowBreakdown] = useState(false);
+
+  const isProfit = kpi.netTradingPnl >= 0;
+  const winBarPct = kpi.tradingDays > 0 ? kpi.winRatePct : 0;
+
+  return (
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 1. Current Total Balance */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none">
+        <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-slate-500">
+          <span>Total Balance</span>
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-700 dark:bg-[#171B24] dark:text-slate-300">
+            {activeFilter === "ALL" ? "Combined" : activeFilter}
+          </span>
+        </div>
+        <p className="font-num mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          {formatINR(kpi.currentTotalBalance)}
+        </p>
+        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#1A1F29]">
+          <span className="text-slate-500">Today&apos;s P&amp;L</span>
+          <span
+            className={`font-num font-semibold ${
+              kpi.todayNetPnl > 0
+                ? "text-emerald-600 dark:text-[#00D09C]"
+                : kpi.todayNetPnl < 0
+                ? "text-red-600 dark:text-red-400"
+                : "text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            {formatINR(kpi.todayNetPnl, { showSign: true })}
+          </span>
+        </div>
+      </div>
+
+      {/* 2. Net Deposited Capital */}
+      <div className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-indigo-600 dark:text-indigo-300/80">
+            Net Capital
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowBreakdown((v) => !v)}
+            className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+          >
+            <span>By Broker</span>
+            <ChevronDown
+              className={`h-3 w-3 transition-transform ${
+                showBreakdown ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </div>
+        <p className="font-num mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          {formatINR(kpi.netDepositedCapital)}
+        </p>
+        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#1A1F29]">
+          <span className="font-num text-indigo-600 dark:text-indigo-300">
+            +{formatINR(kpi.totalDeposits, { decimals: 0 })}
+          </span>
+          <span className="font-num text-slate-500 dark:text-slate-400">
+            -{formatINR(kpi.totalWithdrawals, { decimals: 0 })}
+          </span>
+        </div>
+
+        {showBreakdown && (
+          <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-[#262D3D] dark:bg-[#131720] dark:shadow-2xl">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Capital Allocation (Excluded from ROI)
+            </p>
+            <div className="space-y-2">
+              {brokerStats.map((s) => (
+                <div
+                  key={s.broker.id}
+                  className="flex items-center justify-between text-xs"
+                >
+                  <BrokerBadge
+                    broker={s.broker.broker_name}
+                    showPrimaryTag={s.broker.is_primary}
+                  />
+                  <span className="font-num font-semibold text-slate-900 dark:text-white">
+                    {formatINR(s.netCapital, { decimals: 0 })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. Net Trading P&L */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Net Trading P&amp;L
+          </span>
+          <span
+            className={`font-num rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+              isProfit
+                ? "bg-emerald-50 text-emerald-700 dark:bg-[#00D09C]/12 dark:text-[#00D09C]"
+                : "bg-red-50 text-red-700 dark:bg-red-500/12 dark:text-red-400"
+            }`}
+          >
+            {formatPct(kpi.roiPct)}
+          </span>
+        </div>
+        <p
+          className={`font-num mt-2 text-2xl font-semibold tracking-tight ${
+            isProfit
+              ? "text-emerald-600 dark:text-[#00D09C]"
+              : "text-red-600 dark:text-red-400"
+          }`}
+        >
+          {formatINR(kpi.netTradingPnl, { showSign: true })}
+        </p>
+        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#1A1F29]">
+          <span className="font-num text-slate-600 dark:text-slate-300">
+            Gross {formatINR(kpi.grossTradingPnl, { showSign: true, decimals: 0 })}
+          </span>
+          <span className="font-num text-amber-700 dark:text-amber-300/90">
+            Fees -{formatINR(kpi.totalCharges, { decimals: 0 })}
+          </span>
+        </div>
+      </div>
+
+      {/* 4. Day-Wise Win Rate */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Day Win Rate
+          </span>
+          <span className="font-num text-[11px] text-slate-500 dark:text-slate-400">
+            <strong className="text-emerald-600 dark:text-[#00D09C]">
+              {kpi.winDays}W
+            </strong>{" "}
+            ·{" "}
+            <strong className="text-red-600 dark:text-red-400">
+              {kpi.lossDays}L
+            </strong>
+          </span>
+        </div>
+        <div className="mt-2 flex items-baseline justify-between">
+          <p className="font-num text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            {kpi.winRatePct.toFixed(1)}%
+          </p>
+          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-red-200 dark:bg-red-500/30">
+            <div
+              className="h-full rounded-full bg-emerald-500 dark:bg-[#00D09C]"
+              style={{ width: `${winBarPct}%` }}
+            />
+          </div>
+        </div>
+        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#1A1F29]">
+          <span className="font-num text-emerald-600 dark:text-[#00D09C]">
+            Avg +{formatINR(kpi.avgWin, { decimals: 0 })}
+          </span>
+          <span className="font-num text-red-600 dark:text-red-400">
+            Avg -{formatINR(kpi.avgLoss, { decimals: 0 })}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}

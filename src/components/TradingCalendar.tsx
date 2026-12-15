@@ -1,0 +1,283 @@
+import { useMemo } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { BrokerFilter, DailyCellSummary } from "../types/trading";
+import { formatINR, getTodayIST } from "../utils/formatters";
+import { isWeekendISO, lookupPreloadedHoliday } from "../utils/nseHolidays";
+
+interface TradingCalendarProps {
+  year: number;
+  month: number;
+  onMonthChange: (year: number, month: number) => void;
+  dailyMap: Map<string, DailyCellSummary>;
+  activeFilter: BrokerFilter;
+  selectedDate: string | null;
+  onSelectDate: (isoDate: string) => void;
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function TradingCalendar({
+  year,
+  month,
+  onMonthChange,
+  dailyMap,
+  activeFilter,
+  selectedDate,
+  onSelectDate,
+}: TradingCalendarProps) {
+  const todayIST = getTodayIST();
+
+  const { cells, monthLabel, monthNetPnl, monthTradeDays, monthWinDays } =
+    useMemo(() => {
+      const firstDay = new Date(Date.UTC(year, month, 1));
+      const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const startOffset = (firstDay.getUTCDay() + 6) % 7;
+
+      const list: (string | null)[] = [];
+      for (let i = 0; i < startOffset; i++) list.push(null);
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        list.push(iso);
+      }
+      while (list.length % 7 !== 0) list.push(null);
+
+      let netSum = 0;
+      let tradeDays = 0;
+      let winDays = 0;
+      for (const iso of list) {
+        if (!iso) continue;
+        const summary = dailyMap.get(iso);
+        if (summary && summary.tradeCount > 0) {
+          netSum += summary.netPnl;
+          tradeDays += 1;
+          if (summary.netPnl > 0) winDays += 1;
+        }
+      }
+
+      const label = firstDay.toLocaleDateString("en-IN", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+
+      return {
+        cells: list,
+        monthLabel: label,
+        monthNetPnl: netSum,
+        monthTradeDays: tradeDays,
+        monthWinDays: winDays,
+      };
+    }, [year, month, dailyMap]);
+
+  const handlePrev = () => {
+    if (month === 0) onMonthChange(year - 1, 11);
+    else onMonthChange(year, month - 1);
+  };
+
+  const handleNext = () => {
+    if (month === 11) onMonthChange(year + 1, 0);
+    else onMonthChange(year, month + 1);
+  };
+
+  const handleToday = () => {
+    const [y, m] = todayIST.split("-").map(Number);
+    onMonthChange(y, m - 1);
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
+      {/* Header */}
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-3.5 dark:border-[#1A1F29] sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5">
+          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+            {monthLabel}
+          </h2>
+          <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-300">
+            {activeFilter === "ALL" ? "All Brokers" : activeFilter}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs dark:border-[#1C212C] dark:bg-[#0B0E14]">
+            <span className="text-slate-500">Month Net</span>
+            <span
+              className={`font-num font-semibold ${
+                monthNetPnl > 0
+                  ? "text-emerald-600 dark:text-[#00D09C]"
+                  : monthNetPnl < 0
+                  ? "text-red-600 dark:text-red-400"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              {formatINR(monthNetPnl, { showSign: true })}
+            </span>
+            <span className="font-num text-[11px] text-slate-500">
+              ({monthWinDays}/{monthTradeDays}W)
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handlePrev}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#1E2430] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648] dark:hover:text-white"
+              aria-label="Previous Month"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={handleToday}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#1E2430] dark:bg-[#0B0E14] dark:text-slate-300 dark:hover:border-[#2E3648] dark:hover:text-white"
+            >
+              Today
+            </button>
+            <button
+              onClick={handleNext}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#1E2430] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648] dark:hover:text-white"
+              aria-label="Next Month"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Compact Legend */}
+      <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-sm bg-emerald-500 dark:bg-[#00D09C]" />
+          Profit
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-sm bg-red-500" />
+          Loss
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-sm bg-amber-500 dark:bg-amber-400" />
+          Market Holiday
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-indigo-500 dark:bg-indigo-400" />
+          Capital Flow
+        </span>
+      </div>
+
+      {/* Weekday Headers */}
+      <div className="mt-3 grid grid-cols-7 gap-1.5 text-center font-num text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {WEEKDAYS.map((w) => (
+          <div key={w} className="py-1">
+            {w}
+          </div>
+        ))}
+      </div>
+
+      {/* Day Grid */}
+      <div className="grid grid-cols-7 gap-1.5">
+        {cells.map((iso, idx) => {
+          if (!iso) {
+            return (
+              <div
+                key={`empty-${idx}`}
+                className="min-h-[72px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[82px]"
+              />
+            );
+          }
+
+          const dayNum = Number(iso.slice(8, 10));
+          const summary = dailyMap.get(iso);
+          const weekend = isWeekendISO(iso);
+          const preloadedHoliday = lookupPreloadedHoliday(iso);
+          const isHoliday = summary?.isHoliday ?? Boolean(preloadedHoliday);
+          const holidayName = summary?.holidayName ?? preloadedHoliday;
+          const hasTrades = (summary?.tradeCount ?? 0) > 0;
+          const hasCapFlow = summary?.hasCapitalFlow ?? false;
+          const netPnl = summary?.netPnl ?? 0;
+          const isToday = iso === todayIST;
+          const isSelected = iso === selectedDate;
+
+          let cellStyle =
+            "border-slate-200 bg-slate-50/60 hover:border-slate-300 dark:border-[#191E28] dark:bg-[#0B0E14] dark:hover:border-[#2C3445]";
+          if (hasTrades && netPnl > 0) {
+            cellStyle =
+              "border-emerald-300 bg-emerald-50 hover:border-emerald-400 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/[0.08] dark:hover:border-[#00D09C]/65";
+          } else if (hasTrades && netPnl < 0) {
+            cellStyle =
+              "border-red-300 bg-red-50 hover:border-red-400 dark:border-red-500/35 dark:bg-red-500/[0.08] dark:hover:border-red-400/65";
+          } else if (isHoliday) {
+            cellStyle =
+              "border-amber-300 bg-amber-50 hover:border-amber-400 dark:border-amber-500/35 dark:bg-amber-500/[0.08] dark:hover:border-amber-400/65";
+          } else if (weekend) {
+            cellStyle =
+              "border-slate-100 bg-slate-100/60 text-slate-400 hover:border-slate-200 dark:border-[#151922] dark:bg-[#0C0F14]/60 dark:text-slate-600 dark:hover:border-[#242A37]";
+          }
+
+          return (
+            <button
+              key={iso}
+              type="button"
+              onClick={() => onSelectDate(iso)}
+              className={`group relative flex min-h-[72px] flex-col justify-between rounded-lg border p-1.5 text-left transition sm:min-h-[82px] sm:p-2 ${cellStyle} ${
+                isSelected
+                  ? "ring-2 ring-emerald-500 dark:ring-1 dark:ring-[#00D09C]"
+                  : ""
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className={`font-num inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-semibold ${
+                    isToday
+                      ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
+                      : weekend
+                      ? "text-slate-400 dark:text-slate-600"
+                      : "text-slate-700 dark:text-slate-300"
+                  }`}
+                >
+                  {dayNum}
+                </span>
+
+                <div className="flex items-center gap-1">
+                  {hasCapFlow && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-400"
+                      title={`Capital flow: +${formatINR(summary?.deposits ?? 0, { decimals: 0 })} / -${formatINR(summary?.withdrawals ?? 0, { decimals: 0 })}`}
+                    />
+                  )}
+                  {hasTrades && (
+                    <span className="font-num hidden text-[10px] text-slate-500 sm:inline">
+                      {summary?.tradeCount}T
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-1">
+                {hasTrades ? (
+                  <p
+                    className={`font-num truncate text-xs font-semibold sm:text-[13px] ${
+                      netPnl > 0
+                        ? "text-emerald-700 dark:text-[#00D09C]"
+                        : netPnl < 0
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-slate-700 dark:text-slate-300"
+                    }`}
+                  >
+                    {formatINR(netPnl, { showSign: true, compact: true })}
+                  </p>
+                ) : isHoliday ? (
+                  <p className="line-clamp-2 text-[10px] font-semibold leading-tight text-amber-700 dark:text-amber-300">
+                    {holidayName || "Holiday"}
+                  </p>
+                ) : hasCapFlow ? (
+                  <p className="font-num truncate text-[10px] font-medium text-indigo-600 dark:text-indigo-300">
+                    {(summary?.deposits ?? 0) > 0
+                      ? `+${formatINR(summary?.deposits ?? 0, { compact: true })}`
+                      : `-${formatINR(summary?.withdrawals ?? 0, { compact: true })}`}
+                  </p>
+                ) : null}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

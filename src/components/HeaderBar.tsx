@@ -1,0 +1,268 @@
+import {
+  ArrowDownUp,
+  BarChart3,
+  Calendar,
+  Download,
+  LayoutGrid,
+  ListOrdered,
+  LogIn,
+  LogOut,
+  Moon,
+  Plus,
+  RefreshCw,
+  Sun,
+  TrendingUp,
+} from "lucide-react";
+import type { User } from "@supabase/supabase-js";
+import { useTheme } from "../context/ThemeContext";
+import type { BrokerFilter, BrokerName } from "../types/trading";
+import { BROKER_THEMES } from "../utils/formatters";
+
+export type WorkspaceView = "OVERVIEW" | "CALENDAR" | "ANALYTICS" | "LEDGER";
+
+interface HeaderBarProps {
+  activeFilter: BrokerFilter;
+  onFilterChange: (filter: BrokerFilter) => void;
+  activeView: WorkspaceView;
+  onViewChange: (view: WorkspaceView) => void;
+  user: User | null;
+  isDemoMode: boolean;
+  syncingGroww: boolean;
+  onSyncGroww: () => void;
+  onOpenQuickTrade: () => void;
+  onOpenCapitalModal: () => void;
+  onOpenImportModal: () => void;
+  onOpenAuthScreen: () => void;
+  onBackToLanding?: () => void;
+  onSignOut: () => void;
+}
+
+const FILTER_TABS: { id: BrokerFilter; label: string; isPrimary?: boolean }[] = [
+  { id: "Groww", label: "Groww", isPrimary: true },
+  { id: "ALL", label: "All Brokers" },
+  { id: "Upstox", label: "Upstox" },
+  { id: "Angel One", label: "Angel One" },
+  { id: "Zerodha", label: "Zerodha" },
+];
+
+const VIEW_TABS: {
+  id: WorkspaceView;
+  label: string;
+  icon: typeof LayoutGrid;
+}[] = [
+  { id: "OVERVIEW", label: "Desk Overview", icon: LayoutGrid },
+  { id: "CALENDAR", label: "Calendar", icon: Calendar },
+  { id: "ANALYTICS", label: "Analytics", icon: BarChart3 },
+  { id: "LEDGER", label: "Ledger", icon: ListOrdered },
+];
+
+export function HeaderBar({
+  activeFilter,
+  onFilterChange,
+  activeView,
+  onViewChange,
+  user,
+  isDemoMode,
+  syncingGroww,
+  onSyncGroww,
+  onOpenQuickTrade,
+  onOpenCapitalModal,
+  onOpenImportModal,
+  onOpenAuthScreen,
+  onBackToLanding,
+  onSignOut,
+}: HeaderBarProps) {
+  const { isDark, toggleTheme } = useTheme();
+  const userInitial = user?.email
+    ? user.email.slice(0, 2).toUpperCase()
+    : "DM";
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-[#1B202B] dark:bg-[#090B0F]/95">
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
+        {/* Row 1: Brand + Quick Actions + Theme Toggle + Account */}
+        <div className="flex h-14 items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="flex items-center gap-3 text-left transition hover:opacity-85"
+            title="Return to ArthaDesk Landing"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
+              <TrendingUp className="h-4 w-4" />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-display text-sm tracking-tight text-slate-900 dark:text-white sm:text-base">
+                <strong className="font-bold">ARTHA</strong>
+                <span className="font-light text-slate-600 dark:text-slate-300">
+                  DESK
+                </span>
+              </span>
+              <span className="hidden rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-num text-[10px] text-slate-600 dark:border-[#232936] dark:bg-[#12161F] dark:text-slate-400 sm:inline-block">
+                TradeLedger IN
+              </span>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onSyncGroww}
+              disabled={syncingGroww}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+              title="Sync today's Groww positions & margin"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${syncingGroww ? "animate-spin" : ""}`}
+              />
+              <span className="hidden sm:inline">
+                {syncingGroww ? "Syncing..." : "Sync Groww Today"}
+              </span>
+            </button>
+
+            <button
+              onClick={onOpenQuickTrade}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>Log Trade</span>
+            </button>
+
+            <button
+              onClick={onOpenCapitalModal}
+              className="hidden items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300 dark:hover:bg-indigo-500/20 md:inline-flex"
+            >
+              <ArrowDownUp className="h-3.5 w-3.5" />
+              <span>Deposit / Out</span>
+            </button>
+
+            <button
+              onClick={onOpenImportModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300 dark:hover:border-[#323A4C] dark:hover:text-white"
+              title="Import Reports & Backup"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+              <span className="hidden md:inline">Import / Backup</span>
+            </button>
+
+            {/* Sun / Moon Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:text-slate-900 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300 dark:hover:border-[#323A4C] dark:hover:text-white"
+            >
+              {isDark ? (
+                <Sun className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Moon className="h-4 w-4 text-slate-700" />
+              )}
+            </button>
+
+            <div className="ml-0.5 flex items-center gap-1.5 border-l border-slate-200 pl-2.5 dark:border-[#1C212C]">
+              <div
+                className={`flex h-7 w-7 items-center justify-center rounded-md font-num text-[11px] font-semibold ${
+                  isDemoMode
+                    ? "border border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+                    : "border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
+                }`}
+                title={user?.email ?? "Guest Demo Session"}
+              >
+                {userInitial}
+              </div>
+
+              {isDemoMode ? (
+                <button
+                  onClick={onOpenAuthScreen}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-emerald-400 hover:text-slate-950 dark:border-[#242A37] dark:bg-[#131720] dark:text-slate-200 dark:hover:border-[#00D09C]/40 dark:hover:text-white"
+                >
+                  <LogIn className="h-3.5 w-3.5 text-emerald-600 dark:text-[#00D09C]" />
+                  <span>Sign In</span>
+                </button>
+              ) : (
+                <button
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:text-slate-950 dark:border-[#242A37] dark:bg-[#131720] dark:text-slate-300 dark:hover:text-white"
+                  title={`Signed in as ${user?.email}`}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: View Navigation + Global Broker Switcher (Groww First) */}
+        <div className="flex flex-col justify-between gap-2 border-t border-slate-100 py-2 dark:border-[#161B24] lg:flex-row lg:items-center">
+          <nav className="flex items-center gap-1 overflow-x-auto">
+            {VIEW_TABS.map((v) => {
+              const Icon = v.icon;
+              const active = activeView === v.id;
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => onViewChange(v.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "bg-slate-900 text-white dark:bg-[#181D27] dark:text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-[#12161F] dark:hover:text-slate-200"
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 ${
+                      active
+                        ? "text-emerald-400 dark:text-[#00D09C]"
+                        : "text-slate-400 dark:text-slate-500"
+                    }`}
+                  />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-[#1B202B] dark:bg-[#0D1017]">
+            {FILTER_TABS.map((tab) => {
+              const active = activeFilter === tab.id;
+              const theme =
+                tab.id !== "ALL" ? BROKER_THEMES[tab.id as BrokerName] : null;
+
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => onFilterChange(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    active
+                      ? tab.id === "Groww"
+                        ? "bg-emerald-600 text-white shadow-sm dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
+                        : "bg-white text-slate-900 shadow-sm dark:bg-[#1B212D] dark:text-white"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  }`}
+                >
+                  {theme ? (
+                    <span className={`h-1.5 w-1.5 rounded-full ${theme.dotBg}`} />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                  )}
+                  <span>{tab.label}</span>
+                  {tab.isPrimary && (
+                    <span
+                      className={`rounded px-1 text-[9px] font-bold uppercase ${
+                        active
+                          ? "bg-white/20 text-white dark:bg-[#00D09C]/20 dark:text-[#00D09C]"
+                          : "bg-emerald-100 text-emerald-700 dark:bg-[#00D09C]/20 dark:text-[#00D09C]"
+                      }`}
+                    >
+                      Primary
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,380 @@
+import { useState } from "react";
+import {
+  Area,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Layers } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
+import type {
+  BrokerFilter,
+  BrokerStats,
+  EquityCurvePoint,
+  MonthlyPnlPoint,
+  SegmentContributionPoint,
+} from "../types/trading";
+import { BROKER_THEMES, formatINR } from "../utils/formatters";
+
+interface AnalyticsChartsProps {
+  equityCurve: EquityCurvePoint[];
+  monthlyPnl: MonthlyPnlPoint[];
+  segmentBreakdown: SegmentContributionPoint[];
+  brokerStats: BrokerStats[];
+  activeFilter: BrokerFilter;
+}
+
+export function AnalyticsCharts({
+  equityCurve,
+  monthlyPnl,
+  segmentBreakdown,
+  brokerStats,
+  activeFilter,
+}: AnalyticsChartsProps) {
+  const { isDark } = useTheme();
+  const [showBrokerOverlays, setShowBrokerOverlays] = useState(true);
+
+  const axisFormatter = (v: number) => formatINR(v, { compact: true });
+  const gridStroke = isDark ? "#1B202B" : "#E2E8F0";
+  const tickFill = isDark ? "#64748B" : "#64748B";
+  const tooltipStyle = isDark
+    ? {
+        backgroundColor: "#0B0E14",
+        border: "1px solid #242B3A",
+        borderRadius: "10px",
+        fontSize: "12px",
+        color: "#E2E8F0",
+      }
+    : {
+        backgroundColor: "#FFFFFF",
+        border: "1px solid #E2E8F0",
+        borderRadius: "10px",
+        fontSize: "12px",
+        color: "#0F172A",
+        boxShadow: "0 10px 25px -5px rgba(15, 23, 42, 0.1)",
+      };
+  const tooltipLabelStyle = {
+    color: isDark ? "#E2E8F0" : "#0F172A",
+    fontWeight: 600,
+  };
+
+  const primaryEmerald = isDark ? "#00D09C" : "#059669";
+
+  return (
+    <section className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
+        {/* Combined Equity Curve (7 cols) */}
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 xl:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Equity Curve
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Combined balance vs individual broker curves
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowBrokerOverlays((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                showBrokerOverlays
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400 dark:hover:text-slate-200"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {showBrokerOverlays ? "Broker Overlays: ON" : "Overlay Brokers"}
+            </button>
+          </div>
+
+          <div className="mt-4 h-[260px] w-full">
+            {equityCurve.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                Log deposits or trades to render the equity curve.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={equityCurve}
+                  margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="combinedGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={primaryEmerald} stopOpacity={0.25} />
+                      <stop offset="95%" stopColor={primaryEmerald} stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: tickFill, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={axisFormatter}
+                    tick={{ fill: tickFill, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={60}
+                  />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelStyle={tooltipLabelStyle}
+                    formatter={(val: unknown, name: string) => [
+                      formatINR(Number(val ?? 0)),
+                      name,
+                    ]}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="Combined"
+                    name="Combined Balance"
+                    stroke={primaryEmerald}
+                    strokeWidth={2.25}
+                    fill="url(#combinedGrad)"
+                  />
+                  {showBrokerOverlays && (
+                    <>
+                      <Line
+                        type="monotone"
+                        dataKey="Groww"
+                        stroke={BROKER_THEMES.Groww.hex}
+                        strokeWidth={1.6}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Upstox"
+                        stroke={BROKER_THEMES.Upstox.hex}
+                        strokeWidth={1.4}
+                        dot={false}
+                        strokeDasharray="4 3"
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Angel One"
+                        stroke={BROKER_THEMES["Angel One"].hex}
+                        strokeWidth={1.4}
+                        dot={false}
+                        strokeDasharray="4 3"
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Zerodha"
+                        stroke={BROKER_THEMES.Zerodha.hex}
+                        strokeWidth={1.4}
+                        dot={false}
+                        strokeDasharray="4 3"
+                      />
+                    </>
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Monthly P&L Bar Chart (5 cols) */}
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 xl:col-span-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Monthly Net P&amp;L
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {activeFilter === "ALL" ? "All Brokers" : activeFilter}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 h-[260px] w-full">
+            {monthlyPnl.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                No trade entries for this view yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={monthlyPnl}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: tickFill, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={axisFormatter}
+                    tick={{ fill: tickFill, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={58}
+                  />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelStyle={tooltipLabelStyle}
+                    formatter={(val: unknown) => [
+                      formatINR(Number(val ?? 0), { showSign: true }),
+                      "Net P&L",
+                    ]}
+                  />
+                  <Bar dataKey="netPnl" radius={[5, 5, 0, 0]} maxBarSize={44}>
+                    {monthlyPnl.map((m) => (
+                      <Cell
+                        key={m.monthKey}
+                        fill={m.netPnl >= 0 ? primaryEmerald : "#EF4444"}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Segment & Broker Contribution */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-7">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Segment Contribution
+            </h3>
+            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+              {activeFilter === "ALL" ? "Combined" : activeFilter}
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {segmentBreakdown.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">
+                No segment trades logged yet.
+              </p>
+            ) : (
+              (() => {
+                const maxAbs = Math.max(
+                  1,
+                  ...segmentBreakdown.map((s) => Math.abs(s.netPnl)),
+                );
+                return segmentBreakdown.map((seg) => {
+                  const pctWidth = Math.max(
+                    6,
+                    Math.round((Math.abs(seg.netPnl) / maxAbs) * 100),
+                  );
+                  const pos = seg.netPnl >= 0;
+                  return (
+                    <div key={seg.segment} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-slate-800 dark:text-slate-200">
+                            {seg.segment}
+                          </span>
+                          <span className="font-num text-[11px] text-slate-500">
+                            {seg.trades}T · {seg.winRatePct.toFixed(0)}%W
+                          </span>
+                        </div>
+                        <div className="font-num flex items-center gap-3">
+                          <span className="text-[11px] text-amber-700 dark:text-amber-300/80">
+                            -{formatINR(seg.charges, { decimals: 0 })}
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              pos
+                                ? "text-emerald-600 dark:text-[#00D09C]"
+                                : "text-red-600 dark:text-red-400"
+                            }`}
+                          >
+                            {formatINR(seg.netPnl, { showSign: true })}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#191F2B]">
+                        <div
+                          className={`h-full rounded-full ${
+                            pos
+                              ? "bg-emerald-500 dark:bg-[#00D09C]"
+                              : "bg-red-500"
+                          }`}
+                          style={{ width: `${pctWidth}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                });
+              })()
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-5">
+          <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+            Broker Net P&amp;L Share
+          </h3>
+
+          <div className="mt-4 space-y-3">
+            {(() => {
+              const maxAbs = Math.max(
+                1,
+                ...brokerStats.map((b) => Math.abs(b.netPnl)),
+              );
+              return brokerStats.map((b) => {
+                const theme = BROKER_THEMES[b.broker.broker_name];
+                const widthPct = Math.max(
+                  6,
+                  Math.round((Math.abs(b.netPnl) / maxAbs) * 100),
+                );
+                const pos = b.netPnl >= 0;
+                return (
+                  <div key={b.broker.id} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: theme.hex }}
+                        />
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          {b.broker.broker_name}
+                          {b.broker.is_primary ? " (Primary)" : ""}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-num font-semibold ${
+                          pos
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {formatINR(b.netPnl, { showSign: true })}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#191F2B]">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor: pos ? theme.hex : "#EF4444",
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

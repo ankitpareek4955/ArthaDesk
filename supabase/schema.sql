@@ -1,0 +1,199 @@
+-- ============================================================================
+-- TradeLedger IN - Supabase PostgreSQL Schema, RLS Policies & Auto-Seed Trigger
+-- Run this migration in the Supabase SQL Editor (Project -> SQL Editor -> New Query)
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+-- ----------------------------------------------------------------------------
+-- 1. Broker Accounts Table
+-- ----------------------------------------------------------------------------
+create table if not exists public.broker_accounts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  broker_name text not null check (broker_name in ('Groww', 'Upstox', 'Angel One', 'Zerodha')),
+  is_primary boolean not null default false,
+  initial_capital numeric(12,2) not null default 0,
+  margin_utilized numeric(12,2) not null default 0,
+  created_at timestamptz not null default now(),
+  constraint broker_accounts_user_broker_unique unique (user_id, broker_name)
+);
+
+-- Ensure at most one primary broker per user
+create unique index if not exists broker_accounts_one_primary_per_user_idx
+  on public.broker_accounts (user_id)
+  where is_primary = true;
+
+create index if not exists broker_accounts_user_id_idx
+  on public.broker_accounts (user_id);
+
+-- ----------------------------------------------------------------------------
+-- 2. Unified Ledger Entries Table
+-- ----------------------------------------------------------------------------
+create table if not exists public.ledger_entries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  broker_id uuid not null references public.broker_accounts(id) on delete cascade,
+  entry_date date not null,
+  entry_type text not null check (entry_type in ('TRADE', 'DEPOSIT', 'WITHDRAWAL', 'HOLIDAY')),
+  segment text,
+  gross_amount numeric(12,2) not null default 0,
+  charges numeric(12,2) not null default 0,
+  net_amount numeric(12,2) not null default 0,
+  notes text,
+  tags text[] not null default '{}',
+  external_ref text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists ledger_entries_user_date_idx
+  on public.ledger_entries (user_id, entry_date asc, created_at asc);
+
+create index if not exists ledger_entries_broker_idx
+  on public.ledger_entries (broker_id, entry_date asc);
+
+-- Prevent duplicate automated syncs or imports when external_ref is provided
+create unique index if not exists ledger_entries_external_ref_unique_idx
+  on public.ledger_entries (user_id, broker_id, external_ref)
+  where external_ref is not null;
+
+-- ----------------------------------------------------------------------------
+-- 3. Row Level Security (RLS)
+-- ----------------------------------------------------------------------------
+alter table public.broker_accounts enable row level security;
+alter table public.ledger_entries enable row level security;
+
+-- broker_accounts policies
+drop policy if exists "Users can view their own broker accounts" on public.broker_accounts;
+create policy "Users can view their own broker accounts"
+  on public.broker_accounts
+  for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert their own broker accounts" on public.broker_accounts;
+create policy "Users can insert their own broker accounts"
+  on public.broker_accounts
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update their own broker accounts" on public.broker_accounts;
+create policy "Users can update their own broker accounts"
+  on public.broker_accounts
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can delete their own broker accounts" on public.broker_accounts;
+create policy "Users can delete their own broker accounts"
+  on public.broker_accounts
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- ledger_entries policies
+drop policy if exists "Users can view their own ledger entries" on public.ledger_entries;
+create policy "Users can view their own ledger entries"
+  on public.ledger_entries
+  for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert their own ledger entries" on public.ledger_entries;
+create policy "Users can insert their own ledger entries"
+  on public.ledger_entries
+  for insert
+  to authenticated
+  with check (
+    auth.uid() = user_id
+    and exists (
+      select 1 from public.broker_accounts b
+      where b.id = broker_id and b.user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Users can update their own ledger entries" on public.ledger_entries;
+create policy "Users can update their own ledger entries"
+  on public.ledger_entries
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and exists (
+      select 1 from public.broker_accounts b
+      where b.id = broker_id and b.user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Users can delete their own ledger entries" on public.ledger_entries;
+create policy "Users can delete their own ledger entries"
+  on public.ledger_entries
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- ----------------------------------------------------------------------------
+-- 4. Auto-Seed Default Brokers on New User Signup (Groww as Primary)
+-- ----------------------------------------------------------------------------
+create or replace function public.seed_default_brokers_for_user(target_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.broker_accounts (user_id, broker_name, is_primary, initial_capital)
+  values
+    (target_user_id, 'Groww', true, 0),
+    (target_user_id, 'Upstox', false, 0),
+    (target_user_id, 'Angel One', false, 0),
+    (target_user_id, 'Zerodha', false, 0)
+  on conflict (user_id, broker_name) do nothing;
+end;
+$$;
+
+create or replace function public.handle_new_user_brokers()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.seed_default_brokers_for_user(new.id);
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_seed_brokers on auth.users;
+create trigger on_auth_user_created_seed_brokers
+  after insert on auth.users
+  for each row
+  execute function public.handle_new_user_brokers();
+
+-- Optional RPC callable by authenticated clients if accounts were deleted or pre-existed
+create or replace function public.ensure_user_brokers()
+returns setof public.broker_accounts
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  perform public.seed_default_brokers_for_user(uid);
+
+  return query
+  select * from public.broker_accounts
+  where user_id = uid
+  order by is_primary desc, created_at asc;
+end;
+$$;
+
+grant execute on function public.ensure_user_brokers() to authenticated;
