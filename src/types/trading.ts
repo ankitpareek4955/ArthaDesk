@@ -203,6 +203,8 @@ export interface ParsedImportRow {
   entry_type: EntryType;
   segment: SegmentType;
   symbol?: string;
+  buy_avg?: number;
+  sell_avg?: number;
   buy_value?: number;
   sell_value?: number;
   quantity?: number;
@@ -211,6 +213,7 @@ export interface ParsedImportRow {
   net_amount: number;
   margin_used: number;
   strategy: string;
+  tax_breakdown?: TaxBreakdown | null;
   notes: string;
   tags: string[];
   external_ref: string;

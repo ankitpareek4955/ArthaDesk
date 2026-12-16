@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Check, Edit3 } from "lucide-react";
-import type { BrokerFilter, BrokerStats } from "../types/trading";
+import { Check, Edit3, Zap } from "lucide-react";
+import type { BrokerFilter, BrokerName, BrokerStats } from "../types/trading";
 import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
 import { BrokerBadge } from "./BrokerBadge";
 
@@ -9,6 +9,7 @@ interface BrokerMatrixProps {
   activeFilter: BrokerFilter;
   onSelectBroker: (filter: BrokerFilter) => void;
   onUpdateMargin: (brokerId: string, margin: number) => Promise<void>;
+  onSyncBroker?: (broker: BrokerName) => void;
 }
 
 export function BrokerMatrix({
@@ -16,6 +17,7 @@ export function BrokerMatrix({
   activeFilter,
   onSelectBroker,
   onUpdateMargin,
+  onSyncBroker,
 }: BrokerMatrixProps) {
   const growwStats = stats.find((s) => s.broker.broker_name === "Groww");
   const [editingMargin, setEditingMargin] = useState(false);
@@ -144,20 +146,36 @@ export function BrokerMatrix({
                   : theme.cardRing
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <BrokerBadge
                   broker={s.broker.broker_name}
                   showPrimaryTag={s.broker.is_primary}
                 />
-                <span
-                  className={`font-num text-xs font-semibold ${
-                    isPnlPositive
-                      ? "text-emerald-600 dark:text-[#00D09C]"
-                      : "text-red-600 dark:text-red-400"
-                  }`}
-                >
-                  {formatPct(s.roiPct)}
-                </span>
+                <div className="flex items-center gap-2">
+                  {onSyncBroker && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSyncBroker(s.broker.broker_name);
+                      }}
+                      title={`Sync ${s.broker.broker_name} (Free Report, Screenshot OCR, or 10s Snapshot)`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition hover:brightness-110 ${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder}`}
+                    >
+                      <Zap className="h-2.5 w-2.5" />
+                      <span>Sync</span>
+                    </button>
+                  )}
+                  <span
+                    className={`font-num text-xs font-semibold ${
+                      isPnlPositive
+                        ? "text-emerald-600 dark:text-[#00D09C]"
+                        : "text-red-600 dark:text-red-400"
+                    }`}
+                  >
+                    {formatPct(s.roiPct)}
+                  </span>
+                </div>
               </div>
 
               <div className="mt-3 flex items-baseline justify-between">

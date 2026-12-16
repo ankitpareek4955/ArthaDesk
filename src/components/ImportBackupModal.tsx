@@ -66,7 +66,16 @@ export function ImportBackupModal({
     setBusy(true);
     setErrorMsg("");
     try {
-      const res = await parseBrokerReportFile(file, brokerName, entries);
+      const targetBroker = brokers.find((b) => b.broker_name === brokerName);
+      const scopedEntries = targetBroker
+        ? entries.filter((e) => e.broker_id === targetBroker.id)
+        : entries;
+      const res = await parseBrokerReportFile(
+        file,
+        brokerName,
+        scopedEntries,
+        targetBroker?.id,
+      );
       setParsedRows(res.rows);
       setSummaryMsg(res.sheetSummary);
     } catch (err) {

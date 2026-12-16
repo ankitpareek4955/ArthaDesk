@@ -1,7 +1,8 @@
-import type { SegmentType } from "../types/trading";
+import type { BrokerName, SegmentType } from "../types/trading";
 import { getTodayIST } from "./formatters";
 
 export interface ParsedGrowwScreenshot {
+  brokerName: BrokerName;
   symbol: string;
   segment: SegmentType;
   lotSize: number;
@@ -15,6 +16,8 @@ export interface ParsedGrowwScreenshot {
   totalCharges: number;
   rawText: string;
 }
+
+export type ParsedBrokerScreenshot = ParsedGrowwScreenshot;
 
 export interface ComputedScreenshotMetrics {
   lotSize: number;
@@ -122,18 +125,27 @@ function parseOCRDateToISO(raw: string | undefined): string | null {
 }
 
 /**
- * Parses Tesseract OCR text extracted from a Groww Future & Options P&L screenshot.
+ * Parses Tesseract OCR text extracted from a Groww, Zerodha (Kite/Console),
+ * Upstox, or Angel One F&O / Equity P&L screenshot.
  */
-export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot {
+export function parseBrokerScreenshotOCR(
+  rawText: string,
+  brokerName: BrokerName = "Groww",
+): ParsedGrowwScreenshot {
   const lines = rawText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // 1. Detect Contract / Symbol line (e.g., "NIFTY 15 DEC 26 26000 Call" or "SENSEX 18 DEC 26 81500 Put")
+  // 1. Detect Contract / Symbol line across Groww, Kite compact tickers (e.g. NIFTY26DEC26000CE), Upstox, and Angel One
   const contractLine =
     lines.find((l) =>
-      /(NIFTY|BANKNIFTY|SENSEX|FINNIFTY).*(Call|Put|CE|PE|FUT|\d{4,5})/i.test(
+      /(NIFTY|BANKNIFTY|SENSEX|FINNIFTY|MIDCPNIFTY).*(Call|Put|CE|PE|FUT|\d{4,5})/i.test(
+        l,
+      ),
+    ) ??
+    lines.find((l) =>
+      /\b(?:NIFTY|BANKNIFTY|SENSEX|FINNIFTY|MIDCPNIFTY)[A-Z0-9]{2,18}(?:CE|PE|FUT)\b/i.test(
         l,
       ),
     ) ??
@@ -144,16 +156,16 @@ export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot 
   const symbol = contractLine.replace(/\s{2,}/g, " ").trim();
   const { lotSize, segment } = detectIndexSpec(`${symbol}\n${rawText}`);
 
-  // 2. Summary Block extraction
+  // 2. Summary Block extraction (Groww / Zerodha / Upstox / Angel One labels)
   const netRealisedMatch = rawText.match(
-    /Net\s*realis[ea]d\s*P\s*[&\/]?\s*L[:\s]*([+-]?\s*(?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
+    /Net\s*(?:realis[ea]d\s*|booked\s*)?(?:P\s*[&\/]?\s*L|Profit)[:\s]*([+-]?\s*(?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
   );
   const extractedNetRealisedPnl = parseOCRNumber(netRealisedMatch?.[1]);
 
-  // Match "Realised P&L" that is NOT preceded by "Net "
+  // Match "Realised P&L" / "Booked P&L" / "Gross P&L" / "Total P&L" / "P&L" that is NOT preceded by "Net "
   const realisedMatches = Array.from(
     rawText.matchAll(
-      /(?<!Net\s)Realis[ea]d\s*P\s*[&\/]?\s*L[:\s]*([+-]?\s*(?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/gi,
+      /(?<!Net\s)(?:Realis[ea]d\s*|Booked\s*|Gross\s*|Total\s*)?P\s*[&\/]?\s*L[:\s]*([+-]?\s*(?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/gi,
     ),
   );
   const extractedRealisedPnl =
@@ -162,21 +174,21 @@ export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot 
       : null;
 
   const chargesMatch = rawText.match(
-    /(?:Total\s*)?Charges[:\s]*([+-]?\s*(?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
+    /(?:Total\s*Charges|Brokerage\s*[&+]\s*Taxes|Taxes\s*[&+]\s*Charges|Charges\s*[&+]\s*Taxes|Charges)[:\s]*([+-]?\s*(?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
   );
   const totalCharges = Math.abs(parseOCRNumber(chargesMatch?.[1]) ?? 0);
 
-  // 3. Trade row fields: Buy date, Buy avg., Sell date, Sell avg., Qty.
+  // 3. Trade row fields across broker layouts
   const buyDateMatch = rawText.match(
-    /Buy\s*date[:\s]*([0-9]{1,2}\s+[A-Za-z]{3,9}(?:\s+'?\d{2,4})?|[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4})/i,
+    /(?:Buy|Entry|Trade)\s*date[:\s]*([0-9]{1,2}\s+[A-Za-z]{3,9}(?:\s+'?\d{2,4})?|[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4})/i,
   );
   const sellDateMatch = rawText.match(
-    /Sell\s*date[:\s]*([0-9]{1,2}\s+[A-Za-z]{3,9}(?:\s+'?\d{2,4})?|[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4})/i,
+    /(?:Sell|Exit)\s*date[:\s]*([0-9]{1,2}\s+[A-Za-z]{3,9}(?:\s+'?\d{2,4})?|[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4})/i,
   );
 
   // Fallback any date in the text if labels weren't on the same line
   const anyDateMatch = rawText.match(
-    /(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:\s+'?\d{2,4})?)/i,
+    /(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:\s+'?\d{2,4})?|\d{4}-\d{2}-\d{2})/i,
   );
 
   const tradeDate =
@@ -186,23 +198,25 @@ export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot 
     getTodayIST();
 
   const buyAvgMatch = rawText.match(
-    /Buy\s*avg\.?[:\s]*((?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
+    /(?:Buy\s*(?:avg\.?|price|rate)|Avg\.?\s*buy(?:\s*price)?|Entry\s*(?:price|avg)|Avg\.?)[:\s]*((?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
   );
   const sellAvgMatch = rawText.match(
-    /Sell\s*avg\.?[:\s]*((?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
+    /(?:Sell\s*(?:avg\.?|price|rate)|Avg\.?\s*sell(?:\s*price)?|Exit\s*(?:price|avg)|LTP)[:\s]*((?:₹|Rs\.?)?\s*[\d,]+(?:\.\d{1,2})?)/i,
   );
-  const qtyMatch = rawText.match(/Qty\.?[:\s]*(\d[\d,]*)/i);
+  const qtyMatch = rawText.match(
+    /(?:Buy\s*Qty|Sell\s*Qty|Net\s*Qty|Traded\s*Qty|Quantity|Qty\.?)[:\s]*(-?\d[\d,]*)/i,
+  );
 
   let buyAvg = parseOCRNumber(buyAvgMatch?.[1]) ?? 0;
   let sellAvg = parseOCRNumber(sellAvgMatch?.[1]) ?? 0;
   let qty = Math.abs(Math.round(parseOCRNumber(qtyMatch?.[1]) ?? 0));
 
-  // Fallback: Groww tabular layout sometimes places all values on one row under headers
+  // Fallback: tabular layout places all values on one row under headers
   // e.g. "15 Dec 2026  ₹81.10  15 Dec 2026  ₹85.70  65  ₹299.00"
   if ((buyAvg === 0 || sellAvg === 0 || qty === 0) && lines.length > 0) {
     const rowLine = lines.find((l) =>
       /(?:\d{1,2}\s+[A-Za-z]{3})|(?:\d+\.\d{2}.*\d+\.\d{2})/.test(l) &&
-      !/(Buy\s*avg|Sell\s*avg|Realis)/i.test(l),
+      !/(Buy\s*avg|Sell\s*avg|Realis|Booked)/i.test(l),
     );
     if (rowLine) {
       const nums = Array.from(
@@ -225,11 +239,12 @@ export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot 
 
   if (qty === 0) qty = lotSize;
 
-  // Count how many trade rows appear (usually 1, or multiple if multiple "Buy avg" / "Qty" rows)
+  // Count how many trade rows appear (usually 1, or multiple if multiple Qty rows)
   const qtyOccurrences = Array.from(rawText.matchAll(/Qty\.?[:\s]*\d+/gi)).length;
   const tradeCount = Math.max(1, qtyOccurrences);
 
   return {
+    brokerName,
     symbol,
     segment,
     lotSize,
@@ -243,6 +258,10 @@ export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot 
     totalCharges: Number(totalCharges.toFixed(2)),
     rawText,
   };
+}
+
+export function parseGrowwScreenshotOCR(rawText: string): ParsedGrowwScreenshot {
+  return parseBrokerScreenshotOCR(rawText, "Groww");
 }
 
 export function computeScreenshotMetrics(params: {
@@ -306,16 +325,20 @@ export function computeScreenshotMetrics(params: {
 }
 
 export function buildScreenshotExternalRef(params: {
+  brokerName?: BrokerName;
   symbol: string;
   tradeDate: string;
   buyAvg: number;
   sellAvg: number;
   qty: number;
 }): string {
+  const brokerSlug = (params.brokerName ?? "Groww")
+    .toLowerCase()
+    .replace(/\s+/g, "_");
   const slug = params.symbol
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, "_")
     .replace(/^_|_$/g, "")
     .slice(0, 40);
-  return `groww_ocr_${params.tradeDate}_${slug}_${params.buyAvg.toFixed(2)}_${params.sellAvg.toFixed(2)}_${Math.round(params.qty)}`;
+  return `${brokerSlug}_ocr_${params.tradeDate}_${slug}_${params.buyAvg.toFixed(2)}_${params.sellAvg.toFixed(2)}_${Math.round(params.qty)}`;
 }

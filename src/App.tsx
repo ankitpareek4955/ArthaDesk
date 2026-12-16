@@ -18,7 +18,7 @@ import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
-import { SyncGrowwModal } from "./components/SyncGrowwModal";
+import { SyncBrokersModal } from "./components/SyncGrowwModal";
 import { TradingCalendar } from "./components/TradingCalendar";
 import {
   useTradeLedger,
@@ -26,7 +26,11 @@ import {
   type WorkspaceMode,
 } from "./hooks/useTradeLedger";
 import { LandingPage } from "./pages/LandingPage";
-import type { BrokerFilter, EnrichedLedgerEntry } from "./types/trading";
+import type {
+  BrokerFilter,
+  BrokerName,
+  EnrichedLedgerEntry,
+} from "./types/trading";
 import { getTodayIST } from "./utils/formatters";
 import {
   buildDailyCellMap,
@@ -63,7 +67,7 @@ export function App() {
     toggleHoliday,
     bulkImportEntries,
     updateBrokerMargin,
-    saveGrowwSnapshot,
+    saveBrokerSnapshot,
     restoreBackupJSON,
     resetDemoData,
     signOut,
@@ -101,7 +105,14 @@ export function App() {
     useState<EnrichedLedgerEntry | null>(null);
 
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [syncGrowwOpen, setSyncGrowwOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncInitialBroker, setSyncInitialBroker] =
+    useState<BrokerName>("Groww");
+
+  const handleOpenSyncBroker = (broker: BrokerName = "Groww") => {
+    setSyncInitialBroker(broker);
+    setSyncModalOpen(true);
+  };
   const [hammerFxEnabled, setHammerFxEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem(HAMMER_FX_KEY) !== "false";
@@ -300,7 +311,9 @@ export function App() {
           isDemoMode={isDemoMode}
           workspaceMode={user ? workspaceMode : "DEMO"}
           onWorkspaceModeChange={handleWorkspaceModeChange}
-          onOpenSyncGroww={() => setSyncGrowwOpen(true)}
+          onOpenSyncGroww={() =>
+            handleOpenSyncBroker(activeFilter !== "ALL" ? activeFilter : "Groww")
+          }
           onOpenQuickTrade={handleOpenQuickTrade}
           onOpenCapitalModal={handleOpenCapitalModal}
           onOpenImportModal={() => setImportModalOpen(true)}
@@ -386,11 +399,11 @@ export function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSyncGrowwOpen(true)}
+                  onClick={() => handleOpenSyncBroker("Groww")}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
                 >
                   <Zap className="h-3.5 w-3.5" />
-                  <span>Sync Groww (Free)</span>
+                  <span>Sync Brokers (Free)</span>
                 </button>
                 <button
                   type="button"
@@ -427,6 +440,7 @@ export function App() {
               activeFilter={activeFilter}
               onSelectBroker={setActiveFilter}
               onUpdateMargin={updateBrokerMargin}
+              onSyncBroker={handleOpenSyncBroker}
             />
 
             <TradingCalendar
@@ -482,6 +496,7 @@ export function App() {
               activeFilter={activeFilter}
               onSelectBroker={setActiveFilter}
               onUpdateMargin={updateBrokerMargin}
+              onSyncBroker={handleOpenSyncBroker}
             />
             <AnalyticsCharts
               equityCurve={equityCurve}
@@ -534,19 +549,16 @@ export function App() {
         onResetDemo={resetDemoData}
       />
 
-      <SyncGrowwModal
-        isOpen={syncGrowwOpen}
-        onClose={() => setSyncGrowwOpen(false)}
+      <SyncBrokersModal
+        isOpen={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        brokers={brokers}
+        brokerStats={brokerStats}
+        initialBroker={syncInitialBroker}
         entries={entries}
-        growwBrokerId={
-          brokers.find((b) => b.broker_name === "Groww")?.id ??
-          primaryBroker?.id ??
-          ""
-        }
-        growwStats={brokerStats.find((s) => s.broker.broker_name === "Groww")}
         workspaceMode={user ? workspaceMode : "DEMO"}
         onBulkImport={bulkImportEntries}
-        onSaveSnapshot={saveGrowwSnapshot}
+        onSaveSnapshot={saveBrokerSnapshot}
         onSaveScreenshotTrade={addEntry}
       />
       </div>

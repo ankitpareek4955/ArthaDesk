@@ -20,6 +20,10 @@ import {
   type SegmentType,
   type TaxBreakdown,
 } from "../types/trading";
+import {
+  buildCanonicalTradeTupleKey,
+  extractTupleKeyFromEntry,
+} from "../utils/importParsers";
 import { sortBrokersGrowwFirst } from "../utils/ledgerAnalytics";
 
 const STORAGE_KEY = "tradeledger_in_demo_v1";
@@ -195,7 +199,8 @@ export interface NewEntryInput {
   external_ref?: string | null;
 }
 
-export interface GrowwSnapshotInput {
+export interface BrokerSnapshotInput {
+  brokerName?: BrokerName;
   date: string;
   availableCash: number | null;
   marginUsed: number | null;
@@ -206,6 +211,8 @@ export interface GrowwSnapshotInput {
   notes?: string;
   syncBalanceToCashPlusMargin: boolean;
 }
+
+export type GrowwSnapshotInput = BrokerSnapshotInput;
 
 export function useTradeLedger() {
   const [user, setUser] = useState<User | null>(null);
@@ -372,13 +379,39 @@ export function useTradeLedger() {
       const marginUsed = Number((input.margin_used ?? 0).toFixed(2));
       const strategy = input.strategy?.trim() || null;
 
+      const inputTupleKey =
+        input.tax_breakdown &&
+        typeof input.tax_breakdown.qty === "number" &&
+        input.tax_breakdown.qty > 0
+          ? buildCanonicalTradeTupleKey({
+              symbol: (input.notes ?? "").split(/\s*(?:\(|—|- Imported)/)[0].trim() || input.segment || "TRADE",
+              tradeDate: input.entry_date,
+              buyAvg: Number(input.tax_breakdown.buy_avg ?? 0),
+              sellAvg: Number(input.tax_breakdown.sell_avg ?? 0),
+              qty: Number(input.tax_breakdown.qty ?? 0),
+            })
+          : null;
+
       if (workspaceMode === "DEMO" || !supabase || !user) {
-        if (
+        const hasDupRef = Boolean(
           input.external_ref &&
-          demoEntries.some((e) => e.external_ref === input.external_ref)
-        ) {
+            demoEntries.some(
+              (e) =>
+                e.broker_id === input.broker_id &&
+                e.external_ref === input.external_ref,
+            ),
+        );
+        const hasDupTuple = Boolean(
+          inputTupleKey &&
+            demoEntries.some(
+              (e) =>
+                e.broker_id === input.broker_id &&
+                extractTupleKeyFromEntry(e) === inputTupleKey,
+            ),
+        );
+        if (hasDupRef || hasDupTuple) {
           const dupErr = new Error(
-            "Duplicate trade detected: this exact trade is already saved in Demo Preview.",
+            "Duplicate trade detected: this exact trade is already saved under this broker in Demo Preview.",
           );
           notify("info", dupErr.message);
           throw dupErr;
@@ -424,22 +457,46 @@ export function useTradeLedger() {
           "";
       }
 
-      if (input.external_ref) {
-        const { data: dupRow, error: dupErr } = await supabase
-          .from("ledger_entries")
-          .select("id")
-          .eq("user_id", activeUserId)
-          .eq("broker_id", targetBrokerId)
-          .eq("external_ref", input.external_ref)
-          .maybeSingle();
+      if (input.external_ref || inputTupleKey) {
+        if (input.external_ref) {
+          const { data: dupRow, error: dupErr } = await supabase
+            .from("ledger_entries")
+            .select("id")
+            .eq("user_id", activeUserId)
+            .eq("broker_id", targetBrokerId)
+            .eq("external_ref", input.external_ref)
+            .maybeSingle();
 
-        if (dupErr) throw dupErr;
-        if (dupRow) {
-          const dupMsg = new Error(
-            "Duplicate trade detected: this exact trade is already saved in My Real Desk.",
+          if (dupErr) throw dupErr;
+          if (dupRow) {
+            const dupMsg = new Error(
+              "Duplicate trade detected: this exact trade is already saved under this broker in My Real Desk.",
+            );
+            notify("info", dupMsg.message);
+            throw dupMsg;
+          }
+        }
+
+        if (inputTupleKey) {
+          const { data: sameDayRows, error: tupleErr } = await supabase
+            .from("ledger_entries")
+            .select("*")
+            .eq("user_id", activeUserId)
+            .eq("broker_id", targetBrokerId)
+            .eq("entry_date", input.entry_date);
+
+          if (tupleErr) throw tupleErr;
+          const dupTupleRow = (sameDayRows ?? []).find(
+            (row) =>
+              extractTupleKeyFromEntry(row as LedgerEntry) === inputTupleKey,
           );
-          notify("info", dupMsg.message);
-          throw dupMsg;
+          if (dupTupleRow) {
+            const dupMsg = new Error(
+              "Duplicate trade detected: this exact (symbol, date, buy avg, sell avg, qty) trade already exists for this broker in My Real Desk.",
+            );
+            notify("info", dupMsg.message);
+            throw dupMsg;
+          }
         }
       }
 
@@ -657,7 +714,44 @@ export function useTradeLedger() {
       );
 
       if (workspaceMode === "DEMO" || !supabase || !user) {
-        const created: LedgerEntry[] = nonDuplicates.map((r) => ({
+        const existingDemoTuples = new Set<string>();
+        const existingDemoRefs = new Set<string>();
+        for (const e of demoEntries) {
+          if (e.external_ref) existingDemoRefs.add(`${e.broker_id}|${e.external_ref}`);
+          const tk = extractTupleKeyFromEntry(e);
+          if (tk) existingDemoTuples.add(`${e.broker_id}|${tk}`);
+        }
+
+        const dedupedDemoRows = nonDuplicates.filter((r) => {
+          const targetBrokerId =
+            brokerByName.get(r.broker_name) ?? primaryBroker?.id ?? "";
+          if (
+            r.external_ref &&
+            existingDemoRefs.has(`${targetBrokerId}|${r.external_ref}`)
+          ) {
+            return false;
+          }
+          if (r.quantity && r.quantity > 0) {
+            const tk = `${targetBrokerId}|${buildCanonicalTradeTupleKey({
+              symbol: r.symbol ?? r.notes ?? r.segment,
+              tradeDate: r.entry_date,
+              buyAvg: r.buy_avg ?? 0,
+              sellAvg: r.sell_avg ?? 0,
+              qty: r.quantity,
+            })}`;
+            if (existingDemoTuples.has(tk)) return false;
+            existingDemoTuples.add(tk);
+          }
+          if (r.external_ref) existingDemoRefs.add(`${targetBrokerId}|${r.external_ref}`);
+          return true;
+        });
+
+        if (dedupedDemoRows.length === 0) {
+          notify("info", "All parsed rows already exist in Demo Preview.");
+          return 0;
+        }
+
+        const created: LedgerEntry[] = dedupedDemoRows.map((r) => ({
           id: `demo-${crypto.randomUUID()}`,
           user_id: DEMO_USER_ID,
           broker_id:
@@ -670,6 +764,7 @@ export function useTradeLedger() {
           net_amount: Number(r.net_amount.toFixed(2)),
           margin_used: Number((r.margin_used ?? 0).toFixed(2)),
           strategy: r.strategy?.trim() || null,
+          tax_breakdown: r.tax_breakdown ?? null,
           notes: r.notes,
           tags: Array.isArray(r.tags) ? r.tags : [],
           external_ref: r.external_ref,
@@ -706,21 +801,23 @@ export function useTradeLedger() {
 
       const { data: existingRefRows, error: refErr } = await supabase
         .from("ledger_entries")
-        .select("broker_id, external_ref")
-        .eq("user_id", activeUserId)
-        .not("external_ref", "is", null);
+        .select("broker_id, external_ref, entry_date, segment, notes, tax_breakdown")
+        .eq("user_id", activeUserId);
 
       if (refErr) {
         console.error("Supabase existing refs check error:", refErr);
         throw refErr;
       }
 
-      const existingRefSet = new Set(
-        (existingRefRows ?? []).map(
-          (e) => `${e.broker_id}|${e.external_ref}`,
-        ),
-      );
+      const existingRefSet = new Set<string>();
+      const existingTupleSet = new Set<string>();
+      for (const e of existingRefRows ?? []) {
+        if (e.external_ref) existingRefSet.add(`${e.broker_id}|${e.external_ref}`);
+        const tk = extractTupleKeyFromEntry(e as LedgerEntry);
+        if (tk) existingTupleSet.add(`${e.broker_id}|${tk}`);
+      }
       const batchRefSet = new Set<string>();
+      const batchTupleSet = new Set<string>();
 
       const validRows = nonDuplicates.filter((r) => {
         const targetBrokerId =
@@ -731,7 +828,24 @@ export function useTradeLedger() {
         if (refKey && (existingRefSet.has(refKey) || batchRefSet.has(refKey))) {
           return false;
         }
+        const tupleKey =
+          r.quantity && r.quantity > 0
+            ? `${targetBrokerId}|${buildCanonicalTradeTupleKey({
+                symbol: r.symbol ?? r.notes ?? r.segment,
+                tradeDate: r.entry_date,
+                buyAvg: r.buy_avg ?? 0,
+                sellAvg: r.sell_avg ?? 0,
+                qty: r.quantity,
+              })}`
+            : null;
+        if (
+          tupleKey &&
+          (existingTupleSet.has(tupleKey) || batchTupleSet.has(tupleKey))
+        ) {
+          return false;
+        }
         if (refKey) batchRefSet.add(refKey);
+        if (tupleKey) batchTupleSet.add(tupleKey);
         return true;
       });
 
@@ -754,6 +868,7 @@ export function useTradeLedger() {
           net_amount: Number(r.net_amount.toFixed(2)),
           margin_used: Number((r.margin_used ?? 0).toFixed(2)),
           strategy: r.strategy?.trim() || null,
+          tax_breakdown: r.tax_breakdown ?? null,
           notes: r.notes || null,
           tags: Array.isArray(r.tags) ? r.tags : [],
           external_ref: r.external_ref || null,
@@ -843,11 +958,22 @@ export function useTradeLedger() {
     [workspaceMode, user, notify],
   );
 
-  const saveGrowwSnapshot = useCallback(
-    async (input: GrowwSnapshotInput) => {
-      const groww =
-        brokers.find((b) => b.broker_name === "Groww") ?? primaryBroker;
-      if (!groww) return;
+  const saveBrokerSnapshot = useCallback(
+    async (input: BrokerSnapshotInput) => {
+      const targetBrokerName: BrokerName = input.brokerName ?? "Groww";
+      const brokerSlug = targetBrokerName.toLowerCase().replace(/\s+/g, "_");
+      const brokerTag = `${targetBrokerName.toLowerCase().replace(/\s+/g, "-")}-snapshot`;
+
+      let liveBrokers = brokers;
+      if (workspaceMode === "REAL" && supabase && user) {
+        liveBrokers = await ensureSupabaseBrokers(user.id);
+        setRealBrokers(liveBrokers);
+      }
+
+      const targetBroker =
+        liveBrokers.find((b) => b.broker_name === targetBrokerName) ??
+        primaryBroker;
+      if (!targetBroker) return;
 
       let nextEntries = [...entries];
 
@@ -856,7 +982,7 @@ export function useTradeLedger() {
         (input.todayRealizedPnl !== 0 || input.charges > 0)
       ) {
         const created = await addEntry({
-          broker_id: groww.id,
+          broker_id: targetBroker.id,
           entry_date: input.date,
           entry_type: "TRADE",
           segment: input.segment,
@@ -864,9 +990,11 @@ export function useTradeLedger() {
           charges: Math.max(0, input.charges),
           margin_used: input.marginUsed ?? 0,
           strategy: input.strategy?.trim() || null,
-          notes: input.notes?.trim() || `Groww Daily Snapshot (${input.segment})`,
-          tags: ["groww-snapshot"],
-          external_ref: `groww_snapshot_${input.date}_${Date.now()}`,
+          notes:
+            input.notes?.trim() ||
+            `${targetBrokerName} Daily Snapshot (${input.segment})`,
+          tags: [brokerTag],
+          external_ref: `${brokerSlug}_snapshot_${input.date}_${Date.now()}`,
         });
         if (created) {
           nextEntries = [...nextEntries, created];
@@ -876,19 +1004,21 @@ export function useTradeLedger() {
       const nextMargin =
         input.marginUsed !== null
           ? Math.max(0, Number(input.marginUsed.toFixed(2)))
-          : groww.margin_utilized;
+          : targetBroker.margin_utilized;
 
-      let nextInitialCapital = groww.initial_capital;
+      let nextInitialCapital = targetBroker.initial_capital;
       if (input.syncBalanceToCashPlusMargin && input.availableCash !== null) {
         const targetTotalBalance = Math.max(
           0,
           input.availableCash + nextMargin,
         );
-        const growwEntries = nextEntries.filter((e) => e.broker_id === groww.id);
+        const brokerEntries = nextEntries.filter(
+          (e) => e.broker_id === targetBroker.id,
+        );
         let deposits = 0;
         let withdrawals = 0;
         let netPnl = 0;
-        for (const e of growwEntries) {
+        for (const e of brokerEntries) {
           if (e.entry_type === "DEPOSIT") deposits += Math.abs(e.net_amount);
           else if (e.entry_type === "WITHDRAWAL")
             withdrawals += Math.abs(e.net_amount);
@@ -905,7 +1035,7 @@ export function useTradeLedger() {
       if (workspaceMode === "DEMO" || !supabase || !user) {
         setDemoBrokers((prev) =>
           prev.map((b) =>
-            b.id === groww.id
+            b.id === targetBroker.id
               ? {
                   ...b,
                   margin_utilized: nextMargin,
@@ -921,20 +1051,23 @@ export function useTradeLedger() {
             margin_utilized: nextMargin,
             initial_capital: nextInitialCapital,
           })
-          .eq("id", groww.id)
+          .eq("id", targetBroker.id)
           .eq("user_id", user.id);
 
         if (error) {
           notify(
             "error",
-            formatSupabaseError(error, "Failed to update Groww balance."),
+            formatSupabaseError(
+              error,
+              `Failed to update ${targetBrokerName} balance.`,
+            ),
           );
           throw error;
         }
 
         setRealBrokers((prev) =>
           prev.map((b) =>
-            b.id === groww.id
+            b.id === targetBroker.id
               ? {
                   ...b,
                   margin_utilized: nextMargin,
@@ -945,9 +1078,17 @@ export function useTradeLedger() {
         );
       }
 
-      notify("success", "Groww snapshot saved to desk.");
+      notify("success", `${targetBrokerName} snapshot saved to desk.`);
     },
-    [brokers, primaryBroker, entries, addEntry, workspaceMode, user, notify],
+    [
+      brokers,
+      primaryBroker,
+      entries,
+      addEntry,
+      workspaceMode,
+      user,
+      notify,
+    ],
   );
 
   const restoreBackupJSON = useCallback(
@@ -1090,7 +1231,8 @@ export function useTradeLedger() {
     toggleHoliday,
     bulkImportEntries,
     updateBrokerMargin,
-    saveGrowwSnapshot,
+    saveBrokerSnapshot,
+    saveGrowwSnapshot: saveBrokerSnapshot,
     restoreBackupJSON,
     resetDemoData,
     signOut,

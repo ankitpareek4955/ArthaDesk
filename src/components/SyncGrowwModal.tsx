@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   ClipboardPaste,
+  Download,
   FileSpreadsheet,
   Image as ImageIcon,
   Loader2,
@@ -14,20 +15,24 @@ import {
   Zap,
 } from "lucide-react";
 import type {
-  GrowwSnapshotInput,
+  BrokerSnapshotInput,
   NewEntryInput,
   WorkspaceMode,
 } from "../hooks/useTradeLedger";
 import { formatSupabaseError } from "../lib/supabaseClient";
 import {
+  BROKER_ORDER,
   SEGMENTS,
   STRATEGY_PRESETS,
+  type BrokerAccount,
+  type BrokerName,
   type BrokerStats,
   type LedgerEntry,
   type ParsedImportRow,
   type SegmentType,
 } from "../types/trading";
 import {
+  BROKER_THEMES,
   formatDateIN,
   formatINR,
   formatPct,
@@ -37,33 +42,54 @@ import {
   buildScreenshotExternalRef,
   computeScreenshotMetrics,
   detectIndexSpec,
-  parseGrowwScreenshotOCR,
+  parseBrokerScreenshotOCR,
 } from "../utils/growwScreenshotParser";
 import {
+  buildCanonicalTradeTupleKey,
+  extractTupleKeyFromEntry,
   parseBrokerReportFile,
-  parseGrowwSnapshotText,
+  parseBrokerSnapshotText,
 } from "../utils/importParsers";
 
-interface SyncGrowwModalProps {
+interface SyncBrokersModalProps {
   isOpen: boolean;
   onClose: () => void;
+  brokers: BrokerAccount[];
+  brokerStats: BrokerStats[];
+  initialBroker?: BrokerName;
   entries: LedgerEntry[];
-  growwBrokerId: string;
-  growwStats?: BrokerStats;
   workspaceMode: WorkspaceMode;
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
-  onSaveSnapshot: (input: GrowwSnapshotInput) => Promise<void>;
+  onSaveSnapshot: (input: BrokerSnapshotInput) => Promise<void>;
   onSaveScreenshotTrade: (input: NewEntryInput) => Promise<unknown>;
 }
 
-type SyncTab = "REPORT" | "SNAPSHOT" | "SCREENSHOT";
+type SyncTab = "REPORT" | "SCREENSHOT" | "SNAPSHOT";
+
+const BROKER_REPORT_HINTS: Record<BrokerName, string> = {
+  Groww: "Profile → Reports → F&O / Stocks P&L (.xlsx / .csv)",
+  Zerodha: "Console → Reports → P&L / Tax P&L / Tradebook (.xlsx / .csv)",
+  Upstox: "Account → Reports → Profit & Loss / Trade History (.xlsx / .csv)",
+  "Angel One": "Reports → Realized P&L / Tradebook Statement (.xlsx / .csv)",
+};
+
+const BROKER_SNAPSHOT_PLACEHOLDERS: Record<BrokerName, string> = {
+  Groww:
+    'Paste Groww summary e.g. "Available Cash ₹1,42,500 Margin Used ₹64,000 Today\'s P&L +₹5,420 Charges ₹185"',
+  Zerodha:
+    'Paste Kite/Console text e.g. "Available margin ₹1,10,000 Used margin ₹45,000 Realized P&L +₹3,850 Charges ₹142"',
+  Upstox:
+    'Paste Upstox summary e.g. "Available balance ₹85,000 Used margin ₹32,000 Gross P&L +₹2,640 Total Charges ₹118"',
+  "Angel One":
+    'Paste Angel One summary e.g. "Available cash ₹72,000 Margin utilized ₹28,500 Booked P&L +₹1,950 Charges ₹96"',
+};
 
 const SCREENSHOT_STRATEGY_OPTIONS = [
   "ORB Breakout",
   "VWAP Rejection",
   "EMA Crossover",
   "Support / Resistance",
-  "Expiry Gamma",
+  "Expiry Gamma / Straddle",
   "Momentum Scalp",
   "Trend Continuation",
 ] as const;
@@ -73,14 +99,17 @@ const CUSTOM_STRATEGY_VALUE = "__CUSTOM__";
 export function SyncGrowwModal({
   isOpen,
   onClose,
+  brokers,
+  brokerStats,
+  initialBroker = "Groww",
   entries,
-  growwBrokerId,
-  growwStats,
   workspaceMode,
   onBulkImport,
   onSaveSnapshot,
   onSaveScreenshotTrade,
-}: SyncGrowwModalProps) {
+}: SyncBrokersModalProps) {
+  const [selectedBroker, setSelectedBroker] =
+    useState<BrokerName>(initialBroker);
   const [tab, setTab] = useState<SyncTab>("REPORT");
   const [dragActive, setDragActive] = useState(false);
   const [parsedRows, setParsedRows] = useState<ParsedImportRow[]>([]);
@@ -94,24 +123,42 @@ export function SyncGrowwModal({
     STRATEGY_PRESETS[0],
   );
 
-  // Tab 2: Quick Daily Snapshot state
+  const selectedBrokerAccount = useMemo(
+    () =>
+      brokers.find((b) => b.broker_name === selectedBroker) ??
+      brokers.find((b) => b.is_primary) ??
+      brokers[0],
+    [brokers, selectedBroker],
+  );
+
+  const selectedBrokerStats = useMemo(
+    () => brokerStats.find((s) => s.broker.broker_name === selectedBroker),
+    [brokerStats, selectedBroker],
+  );
+
+  const selectedBrokerId = selectedBrokerAccount?.id ?? "";
+  const selectedBrokerEntries = useMemo(
+    () =>
+      selectedBrokerId
+        ? entries.filter((e) => e.broker_id === selectedBrokerId)
+        : entries,
+    [entries, selectedBrokerId],
+  );
+
+  // Tab 3: Quick Daily Snapshot state
   const [pasteRaw, setPasteRaw] = useState("");
   const [snapDate, setSnapDate] = useState(getTodayIST());
   const [snapSegment, setSnapSegment] = useState<SegmentType>(SEGMENTS[0]);
   const [snapStrategy, setSnapStrategy] = useState<string>(STRATEGY_PRESETS[0]);
-  const [availableCash, setAvailableCash] = useState<string>(
-    growwStats ? String(growwStats.availableCash) : "",
-  );
-  const [marginUsed, setMarginUsed] = useState<string>(
-    growwStats ? String(growwStats.marginUtilized) : "",
-  );
+  const [availableCash, setAvailableCash] = useState<string>("");
+  const [marginUsed, setMarginUsed] = useState<string>("");
   const [todayPnl, setTodayPnl] = useState<string>("");
   const [charges, setCharges] = useState<string>("0");
   const [snapNotes, setSnapNotes] = useState<string>("");
   const [syncCapitalToCashPlusMargin, setSyncCapitalToCashPlusMargin] =
     useState<boolean>(true);
 
-  // Tab 3: Upload Groww Screenshot (OCR) state
+  // Tab 2: Upload Screenshot (OCR) state
   const [shotPreviewUrl, setShotPreviewUrl] = useState<string | null>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(0);
@@ -135,6 +182,25 @@ export function SyncGrowwModal({
   );
   const [shotCustomStrategy, setShotCustomStrategy] = useState("");
 
+  // Sync initialBroker whenever modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedBroker(initialBroker);
+      setErrorMsg("");
+    }
+  }, [isOpen, initialBroker]);
+
+  // Keep Snapshot availableCash / marginUsed synced with selected broker when switching pills
+  useEffect(() => {
+    if (!isOpen) return;
+    setAvailableCash(
+      selectedBrokerStats ? String(selectedBrokerStats.availableCash) : "",
+    );
+    setMarginUsed(
+      selectedBrokerStats ? String(selectedBrokerStats.marginUtilized) : "",
+    );
+  }, [isOpen, selectedBroker, selectedBrokerStats]);
+
   // Clean up object URLs on unmount/replace
   useEffect(() => {
     return () => {
@@ -142,70 +208,81 @@ export function SyncGrowwModal({
     };
   }, [shotPreviewUrl]);
 
-  const processScreenshotImage = useCallback(async (file: File) => {
+  const handleSelectBroker = (broker: BrokerName) => {
+    if (broker === selectedBroker) return;
+    setSelectedBroker(broker);
     setErrorMsg("");
-    setShowRawOcr(false);
-    setOcrBusy(true);
-    setOcrProgress(5);
-    setOcrStatus("Initializing local OCR engine...");
+    setParsedRows([]);
+    setSummaryMsg("");
+  };
 
-    const objectUrl = URL.createObjectURL(file);
-    setShotPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return objectUrl;
-    });
+  const processScreenshotImage = useCallback(
+    async (file: File) => {
+      setErrorMsg("");
+      setShowRawOcr(false);
+      setOcrBusy(true);
+      setOcrProgress(5);
+      setOcrStatus(`Initializing local OCR engine for ${selectedBroker}...`);
 
-    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
-    try {
-      worker = await createWorker("eng", 1, {
-        logger: (m) => {
-          if (typeof m.progress === "number") {
-            setOcrProgress(Math.max(5, Math.round(m.progress * 100)));
-          }
-          if (m.status) {
-            setOcrStatus(m.status);
-          }
-        },
+      const objectUrl = URL.createObjectURL(file);
+      setShotPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return objectUrl;
       });
 
-      const {
-        data: { text },
-      } = await worker.recognize(objectUrl);
+      let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+      try {
+        worker = await createWorker("eng", 1, {
+          logger: (m) => {
+            if (typeof m.progress === "number") {
+              setOcrProgress(Math.max(5, Math.round(m.progress * 100)));
+            }
+            if (m.status) {
+              setOcrStatus(m.status);
+            }
+          },
+        });
 
-      setOcrRawText(text);
-      const parsed = parseGrowwScreenshotOCR(text);
+        const {
+          data: { text },
+        } = await worker.recognize(objectUrl);
 
-      setShotSymbol(parsed.symbol);
-      setShotDate(parsed.tradeDate);
-      setShotBuyAvg(parsed.buyAvg > 0 ? String(parsed.buyAvg) : "");
-      setShotSellAvg(parsed.sellAvg > 0 ? String(parsed.sellAvg) : "");
-      setShotQty(String(parsed.qty));
-      setShotTradeCount(parsed.tradeCount);
-      setShotTotalCharges(
-        parsed.totalCharges > 0
-          ? String(parsed.totalCharges)
-          : String(40 * parsed.tradeCount),
-      );
-      setShotExtractedRealised(parsed.extractedRealisedPnl);
-      setShotParsedReady(true);
-      setOcrProgress(100);
-      setOcrStatus("Extraction complete");
-    } catch (err) {
-      console.error("Tesseract OCR error:", err);
-      setErrorMsg(
-        formatSupabaseError(
-          err,
-          "Could not extract text from screenshot. Try a clearer crop or enter values manually below.",
-        ),
-      );
-      setShotParsedReady(true);
-    } finally {
-      if (worker) {
-        await worker.terminate();
+        setOcrRawText(text);
+        const parsed = parseBrokerScreenshotOCR(text, selectedBroker);
+
+        setShotSymbol(parsed.symbol);
+        setShotDate(parsed.tradeDate);
+        setShotBuyAvg(parsed.buyAvg > 0 ? String(parsed.buyAvg) : "");
+        setShotSellAvg(parsed.sellAvg > 0 ? String(parsed.sellAvg) : "");
+        setShotQty(String(parsed.qty));
+        setShotTradeCount(parsed.tradeCount);
+        setShotTotalCharges(
+          parsed.totalCharges > 0
+            ? String(parsed.totalCharges)
+            : String(40 * parsed.tradeCount),
+        );
+        setShotExtractedRealised(parsed.extractedRealisedPnl);
+        setShotParsedReady(true);
+        setOcrProgress(100);
+        setOcrStatus("Extraction complete");
+      } catch (err) {
+        console.error("Tesseract OCR error:", err);
+        setErrorMsg(
+          formatSupabaseError(
+            err,
+            "Could not extract text from screenshot. Try a clearer crop or enter values manually below.",
+          ),
+        );
+        setShotParsedReady(true);
+      } finally {
+        if (worker) {
+          await worker.terminate();
+        }
+        setOcrBusy(false);
       }
-      setOcrBusy(false);
-    }
-  }, []);
+    },
+    [selectedBroker],
+  );
 
   // Support Ctrl+V image paste while Screenshot tab is active
   useEffect(() => {
@@ -258,35 +335,68 @@ export function SyncGrowwModal({
   const shotExternalRef = useMemo(
     () =>
       buildScreenshotExternalRef({
+        brokerName: selectedBroker,
         symbol: shotSymbol || "NIFTY",
         tradeDate: shotDate,
         buyAvg: Number(shotBuyAvg) || 0,
         sellAvg: Number(shotSellAvg) || 0,
         qty: Number(shotQty) || 0,
       }),
-    [shotSymbol, shotDate, shotBuyAvg, shotSellAvg, shotQty],
+    [selectedBroker, shotSymbol, shotDate, shotBuyAvg, shotSellAvg, shotQty],
   );
 
-  const isScreenshotDuplicate = useMemo(
-    () => entries.some((e) => e.external_ref === shotExternalRef),
-    [entries, shotExternalRef],
-  );
+  const isScreenshotDuplicate = useMemo(() => {
+    const qtyNum = Math.round(Number(shotQty) || 0);
+    const buyNum = Number(shotBuyAvg) || 0;
+    const sellNum = Number(shotSellAvg) || 0;
+    const tupleKey =
+      qtyNum > 0 && shotSymbol.trim()
+        ? buildCanonicalTradeTupleKey({
+            symbol: shotSymbol,
+            tradeDate: shotDate,
+            buyAvg: buyNum,
+            sellAvg: sellNum,
+            qty: qtyNum,
+          })
+        : null;
+
+    return selectedBrokerEntries.some(
+      (e) =>
+        e.external_ref === shotExternalRef ||
+        (tupleKey !== null && extractTupleKeyFromEntry(e) === tupleKey),
+    );
+  }, [
+    selectedBrokerEntries,
+    shotExternalRef,
+    shotSymbol,
+    shotDate,
+    shotBuyAvg,
+    shotSellAvg,
+    shotQty,
+  ]);
 
   if (!isOpen) return null;
+
+  const activeTheme = BROKER_THEMES[selectedBroker];
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
     setErrorMsg("");
     try {
-      const res = await parseBrokerReportFile(file, "Groww", entries);
+      const res = await parseBrokerReportFile(
+        file,
+        selectedBroker,
+        selectedBrokerEntries,
+        selectedBrokerId || undefined,
+      );
       setParsedRows(res.rows);
       setSummaryMsg(res.sheetSummary);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Failed to parse Groww Excel/CSV report.",
+          : `Failed to parse ${selectedBroker} Excel/CSV report.`,
       );
       setParsedRows([]);
     } finally {
@@ -326,7 +436,7 @@ export function SyncGrowwModal({
       setSummaryMsg("");
       onClose();
     } catch (err) {
-      console.error("Groww P&L import save error:", err);
+      console.error(`${selectedBroker} P&L import save error:`, err);
       setErrorMsg(formatSupabaseError(err, "Failed to save imported trades."));
     } finally {
       setBusy(false);
@@ -335,7 +445,7 @@ export function SyncGrowwModal({
 
   const handleAutoParsePaste = (text: string) => {
     setPasteRaw(text);
-    const parsed = parseGrowwSnapshotText(text);
+    const parsed = parseBrokerSnapshotText(text);
     if (parsed.availableCash !== undefined) {
       setAvailableCash(String(parsed.availableCash));
     }
@@ -372,6 +482,7 @@ export function SyncGrowwModal({
       }
 
       await onSaveSnapshot({
+        brokerName: selectedBroker,
         date: snapDate,
         availableCash: cashNum,
         marginUsed: marginNum,
@@ -384,8 +495,10 @@ export function SyncGrowwModal({
       });
       onClose();
     } catch (err) {
-      console.error("Groww snapshot save error:", err);
-      setErrorMsg(formatSupabaseError(err, "Failed to save Groww snapshot."));
+      console.error(`${selectedBroker} snapshot save error:`, err);
+      setErrorMsg(
+        formatSupabaseError(err, `Failed to save ${selectedBroker} snapshot.`),
+      );
     } finally {
       setBusy(false);
     }
@@ -404,7 +517,7 @@ export function SyncGrowwModal({
     }
     if (isScreenshotDuplicate) {
       setErrorMsg(
-        "Duplicate trade detected: this exact (symbol, date, buy avg, sell avg, qty) trade is already saved.",
+        `Duplicate trade detected: this exact (symbol, date, buy avg, sell avg, qty) trade is already saved under ${selectedBroker}.`,
       );
       return;
     }
@@ -416,12 +529,13 @@ export function SyncGrowwModal({
       shotStrategySelect === CUSTOM_STRATEGY_VALUE
         ? shotCustomStrategy.trim()
         : shotStrategySelect.trim();
+    const brokerTag = `${selectedBroker.toLowerCase().replace(/\s+/g, "-")}-screenshot-ocr`;
 
     setBusy(true);
     setErrorMsg("");
     try {
       await onSaveScreenshotTrade({
-        broker_id: growwBrokerId,
+        broker_id: selectedBrokerId,
         entry_date: shotDate,
         entry_type: "TRADE",
         segment: shotIndexSpec.segment,
@@ -445,7 +559,7 @@ export function SyncGrowwModal({
           total: totalChargesNum,
         },
         notes: `${shotSymbol.trim()} (Qty: ${qtyNum} · Buy ₹${buyNum.toFixed(2)} → Sell ₹${sellNum.toFixed(2)})`,
-        tags: ["groww-screenshot-ocr"],
+        tags: [brokerTag],
         external_ref: shotExternalRef,
       });
       onClose();
@@ -465,14 +579,14 @@ export function SyncGrowwModal({
   const previewCash =
     availableCash.trim() !== ""
       ? Number(availableCash) || 0
-      : growwStats?.availableCash ?? 0;
+      : selectedBrokerStats?.availableCash ?? 0;
   const previewMargin =
     marginUsed.trim() !== ""
       ? Number(marginUsed) || 0
-      : growwStats?.marginUtilized ?? 0;
-  const previewGrowwBalance = syncCapitalToCashPlusMargin
+      : selectedBrokerStats?.marginUtilized ?? 0;
+  const previewBrokerBalance = syncCapitalToCashPlusMargin
     ? previewCash + previewMargin
-    : (growwStats?.currentBalance ?? 0) +
+    : (selectedBrokerStats?.currentBalance ?? 0) +
       ((Number(todayPnl) || 0) - Math.abs(Number(charges) || 0));
   const previewNetToday =
     (Number(todayPnl) || 0) - Math.abs(Number(charges) || 0);
@@ -481,7 +595,7 @@ export function SyncGrowwModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm dark:bg-black/75">
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-[#1A1F29]">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-[#1A1F29]">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
               <Zap className="h-4 w-4" />
@@ -489,14 +603,14 @@ export function SyncGrowwModal({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                  Sync Groww (Free)
+                  Sync Brokers (Free)
                 </h2>
                 <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-num text-[10px] font-semibold text-emerald-700 dark:bg-[#00D09C]/15 dark:text-[#00D09C]">
-                  ₹0 · Client-Side OCR &amp; SheetJS
+                  ₹0 · SheetJS &amp; Client-Side OCR
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Upload Groww P&amp;L Excel/CSV, paste a daily snapshot, or drop a Groww F&amp;O screenshot
+                Free P&amp;L reports, screenshots, and 10-second snapshots for Groww, Upstox, Angel One &amp; Zerodha
               </p>
             </div>
           </div>
@@ -510,7 +624,55 @@ export function SyncGrowwModal({
           </button>
         </div>
 
-        {/* 3 Tabs */}
+        {/* Prominent Broker Selector Pill Bar + Download Hint */}
+        <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-3 dark:border-[#1A1F29] dark:bg-[#0E1118]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {BROKER_ORDER.map((broker) => {
+                const theme = BROKER_THEMES[broker];
+                const isSelected = selectedBroker === broker;
+                return (
+                  <button
+                    key={broker}
+                    type="button"
+                    onClick={() => handleSelectBroker(broker)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                      isSelected
+                        ? `${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder} shadow-sm`
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400 dark:hover:border-[#323A4C] dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${theme.dotBg}`} />
+                    <span>{broker}</span>
+                    {broker === "Groww" && (
+                      <span className="rounded bg-emerald-600/15 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-[#00D09C]/20 dark:text-[#00D09C]">
+                        Primary
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <span
+              className={`rounded-md border px-2 py-0.5 font-num text-[10px] font-medium ${activeTheme.badgeBg} ${activeTheme.badgeText} ${activeTheme.badgeBorder}`}
+            >
+              Target: {selectedBroker}
+            </span>
+          </div>
+
+          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+            <Download className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+            <span>
+              <strong className="text-slate-800 dark:text-slate-200">
+                {selectedBroker}:
+              </strong>{" "}
+              {BROKER_REPORT_HINTS[selectedBroker]}
+            </span>
+          </div>
+        </div>
+
+        {/* 3 Sync Method Tabs */}
         <div className="grid grid-cols-1 gap-1 border-b border-slate-200 bg-slate-50 px-5 py-2 dark:border-[#1A1F29] dark:bg-[#10131A] sm:grid-cols-3">
           <button
             type="button"
@@ -518,27 +680,14 @@ export function SyncGrowwModal({
               setTab("REPORT");
               setErrorMsg("");
             }}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
               tab === "REPORT"
                 ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            Excel / CSV Report
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTab("SNAPSHOT");
-              setErrorMsg("");
-            }}
-            className={`rounded-lg py-2 text-xs font-semibold transition ${
-              tab === "SNAPSHOT"
-                ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-            }`}
-          >
-            Quick Daily Snapshot
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>1. Upload P&amp;L Report</span>
           </button>
           <button
             type="button"
@@ -553,7 +702,22 @@ export function SyncGrowwModal({
             }`}
           >
             <Camera className="h-3.5 w-3.5" />
-            <span>Upload Groww Screenshot</span>
+            <span>2. Upload Screenshot</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("SNAPSHOT");
+              setErrorMsg("");
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+              tab === "SNAPSHOT"
+                ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
+                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+            }`}
+          >
+            <Zap className="h-3.5 w-3.5" />
+            <span>3. 10-Second Sync</span>
           </button>
         </div>
 
@@ -566,7 +730,7 @@ export function SyncGrowwModal({
             </div>
           )}
 
-          {/* TAB 1: UPLOAD GROWW REPORT */}
+          {/* TAB 1: UPLOAD P&L REPORT */}
           {tab === "REPORT" && (
             <>
               <label
@@ -588,14 +752,14 @@ export function SyncGrowwModal({
               >
                 <FileSpreadsheet className="h-8 w-8 text-emerald-600 dark:text-[#00D09C]" />
                 <p className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">
-                  Drop Groww F&amp;O or Equity P&amp;L Statement (.xlsx / .csv)
+                  Drop {selectedBroker} F&amp;O or Equity Statement (.xlsx / .csv)
                 </p>
-                <p className="mt-1 max-w-lg text-xs text-slate-500">
+                <p className="mt-1 max-w-xl text-xs text-slate-500">
                   Exported from{" "}
                   <strong className="text-slate-700 dark:text-slate-300">
-                    Groww Profile → Reports → F&amp;O P&amp;L / Stocks P&amp;L
+                    {selectedBroker} ({BROKER_REPORT_HINTS[selectedBroker]})
                   </strong>
-                  . Charges are treated as Brokerage + Govt Taxes to show exact Net Won After Taxes.
+                  . Auto-detects lot sizes (NIFTY 65, SENSEX 20, BANKNIFTY 30), brokerage + taxes, and exact Net Won After Taxes.
                 </p>
                 <input
                   type="file"
@@ -605,7 +769,7 @@ export function SyncGrowwModal({
                 />
                 <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm dark:border-[#252C3B] dark:bg-[#161B24] dark:text-slate-200 dark:shadow-none">
                   <Upload className="h-3.5 w-3.5" />
-                  {busy ? "Parsing Report..." : "Choose .xlsx or .csv File"}
+                  {busy ? "Parsing Report..." : `Choose ${selectedBroker} .xlsx / .csv`}
                 </span>
               </label>
 
@@ -627,7 +791,7 @@ export function SyncGrowwModal({
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A]">
                     <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                      Apply to all rows:
+                      Apply Strategy / Margin to All Rows:
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
@@ -661,7 +825,7 @@ export function SyncGrowwModal({
                   </div>
 
                   <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-[#1C212C]">
-                    <table className="w-full min-w-[760px] text-left text-xs">
+                    <table className="w-full min-w-[780px] text-left text-xs">
                       <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-[#10131A]">
                         <tr>
                           <th className="px-3 py-2">Date</th>
@@ -684,12 +848,15 @@ export function SyncGrowwModal({
                               {formatDateIN(r.entry_date)}
                             </td>
                             <td className="px-3 py-2">
-                              <div className="max-w-[170px] truncate font-medium text-slate-800 dark:text-slate-200">
+                              <div className="max-w-[180px] truncate font-medium text-slate-800 dark:text-slate-200">
                                 {r.symbol || r.notes}
                               </div>
                               <div className="text-[10px] text-slate-500">
                                 {r.segment}
                                 {r.quantity ? ` · Qty ${r.quantity}` : ""}
+                                {r.buy_avg && r.sell_avg
+                                  ? ` · ₹${r.buy_avg.toFixed(1)}→₹${r.sell_avg.toFixed(1)}`
+                                  : ""}
                               </div>
                             </td>
                             <td className="px-3 py-2">
@@ -713,7 +880,7 @@ export function SyncGrowwModal({
                             <td className="px-3 py-2">
                               <input
                                 type="text"
-                                list="groww-strategy-presets"
+                                list="broker-strategy-presets"
                                 disabled={r.isDuplicate}
                                 value={r.strategy}
                                 onChange={(e) =>
@@ -755,7 +922,7 @@ export function SyncGrowwModal({
                         ))}
                       </tbody>
                     </table>
-                    <datalist id="groww-strategy-presets">
+                    <datalist id="broker-strategy-presets">
                       {STRATEGY_PRESETS.map((st) => (
                         <option key={st} value={st} />
                       ))}
@@ -770,7 +937,7 @@ export function SyncGrowwModal({
                       className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      Save {newRowCount} Groww Trade(s) to Desk
+                      Save {newRowCount} {selectedBroker} Trade(s) to Desk
                     </button>
                   </div>
                 </div>
@@ -778,221 +945,7 @@ export function SyncGrowwModal({
             </>
           )}
 
-          {/* TAB 2: QUICK DAILY SNAPSHOT */}
-          {tab === "SNAPSHOT" && (
-            <form onSubmit={handleSnapshotSubmit} className="space-y-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#1C212C] dark:bg-[#10131A]">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
-                    <ClipboardPaste className="h-3.5 w-3.5 text-emerald-600 dark:text-[#00D09C]" />
-                    <span>Smart Paste from Groww Web Dashboard (Optional)</span>
-                  </label>
-                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-[#00D09C]">
-                    <Sparkles className="h-3 w-3" /> Auto-extracts ₹ values
-                  </span>
-                </div>
-                <textarea
-                  rows={2}
-                  value={pasteRaw}
-                  onChange={(e) => handleAutoParsePaste(e.target.value)}
-                  placeholder='Paste text e.g. "Available Cash ₹1,42,500 Margin Used ₹64,000 Today&apos;s P&L +₹5,420 Charges ₹185"'
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Available Cash (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={availableCash}
-                    onChange={(e) => setAvailableCash(e.target.value)}
-                    placeholder="e.g. 142500"
-                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Margin Used (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={marginUsed}
-                    onChange={(e) => setMarginUsed(e.target.value)}
-                    placeholder="e.g. 64000"
-                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Today&apos;s Realized P&amp;L (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={todayPnl}
-                    onChange={(e) => setTodayPnl(e.target.value)}
-                    placeholder="e.g. 5420 or -2100"
-                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Charges &amp; Govt Taxes (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={charges}
-                    onChange={(e) => setCharges(e.target.value)}
-                    placeholder="e.g. 185"
-                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Date
-                  </label>
-                  <input
-                    type="date"
-                    value={snapDate}
-                    onChange={(e) => setSnapDate(e.target.value)}
-                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Primary Segment
-                  </label>
-                  <select
-                    value={snapSegment}
-                    onChange={(e) =>
-                      setSnapSegment(e.target.value as SegmentType)
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                  >
-                    {SEGMENTS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Strategy
-                  </label>
-                  <select
-                    value={snapStrategy}
-                    onChange={(e) => setSnapStrategy(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                  >
-                    <option value="">No Strategy</option>
-                    {STRATEGY_PRESETS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Snapshot Note (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={snapNotes}
-                    onChange={(e) => setSnapNotes(e.target.value)}
-                    placeholder="End-of-day Groww F&O summary"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-              </div>
-
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                <input
-                  type="checkbox"
-                  checked={syncCapitalToCashPlusMargin}
-                  onChange={(e) =>
-                    setSyncCapitalToCashPlusMargin(e.target.checked)
-                  }
-                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-[#090B0F] dark:text-[#00D09C]"
-                />
-                <span>
-                  Align Groww Balance with Available Cash + Margin Used
-                </span>
-              </label>
-
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-[#00D09C]/30 dark:bg-[#0E1517] sm:grid-cols-4">
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                    Groww Balance
-                  </p>
-                  <p className="font-num mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
-                    {formatINR(previewGrowwBalance)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                    Margin Used
-                  </p>
-                  <p className="font-num mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                    {formatINR(previewMargin)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                    Available Cash
-                  </p>
-                  <p className="font-num mt-0.5 text-xs font-semibold text-emerald-700 dark:text-[#00D09C]">
-                    {formatINR(previewCash)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                    Net Won (After Tax)
-                  </p>
-                  <p
-                    className={`font-num mt-0.5 text-xs font-semibold ${
-                      previewNetToday >= 0
-                        ? "text-emerald-600 dark:text-[#00D09C]"
-                        : "text-red-600 dark:text-red-400"
-                    }`}
-                  >
-                    {formatINR(previewNetToday, { showSign: true })}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {busy ? "Saving..." : "Save to Desk"}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* TAB 3: UPLOAD GROWW SCREENSHOT (FREE CLIENT-SIDE OCR) */}
+          {/* TAB 2: UPLOAD SCREENSHOT (FREE CLIENT-SIDE OCR) */}
           {tab === "SCREENSHOT" && (
             <div className="space-y-4">
               {/* Dropzone + Thumbnail + Paste Zone */}
@@ -1019,13 +972,13 @@ export function SyncGrowwModal({
                 >
                   <ImageIcon className="h-8 w-8 text-emerald-600 dark:text-[#00D09C]" />
                   <p className="mt-2 text-xs font-semibold text-slate-900 dark:text-white">
-                    Drop Groww F&amp;O P&amp;L Screenshot, Click to Browse, or Press{" "}
+                    Drop {selectedBroker} P&amp;L Screenshot, Browse, or Press{" "}
                     <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-num text-[10px] dark:border-slate-700 dark:bg-slate-900">
                       Ctrl + V
                     </kbd>
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Supports .png, .jpg, .jpeg, .webp · 100% Free Client-Side OCR (Tesseract.js)
+                    Recognizes Groww, Zerodha (Kite/Console), Upstox &amp; Angel One · 100% Free Client-Side OCR
                   </p>
                   <input
                     type="file"
@@ -1038,7 +991,7 @@ export function SyncGrowwModal({
                   />
                   <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm dark:border-[#252C3B] dark:bg-[#161B24] dark:text-slate-200 dark:shadow-none">
                     <Upload className="h-3.5 w-3.5" />
-                    {ocrBusy ? "Extracting..." : "Select Screenshot Image"}
+                    {ocrBusy ? "Extracting..." : `Select ${selectedBroker} Screenshot`}
                   </span>
                 </label>
 
@@ -1048,8 +1001,8 @@ export function SyncGrowwModal({
                     <div className="space-y-2">
                       <img
                         src={shotPreviewUrl}
-                        alt="Uploaded Groww P&L screenshot preview"
-                        className="max-h-36 w-full rounded-lg border border-slate-200 object-contain bg-black/5 dark:border-[#222835] dark:bg-black/40"
+                        alt={`Uploaded ${selectedBroker} P&L screenshot preview`}
+                        className="max-h-36 w-full rounded-lg border border-slate-200 bg-black/5 object-contain dark:border-[#222835] dark:bg-black/40"
                       />
                       {ocrRawText && (
                         <button
@@ -1064,7 +1017,7 @@ export function SyncGrowwModal({
                   ) : (
                     <div className="flex flex-1 flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
                       <Camera className="mb-1.5 h-6 w-6 opacity-50" />
-                      <span>Screenshot thumbnail appears here</span>
+                      <span>{selectedBroker} screenshot preview appears here</span>
                     </div>
                   )}
 
@@ -1105,11 +1058,14 @@ export function SyncGrowwModal({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-[#1A1F29]">
                     <div>
                       <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                        Verify Extracted Trade Details
+                        Verify Extracted {selectedBroker} Trade Details
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        Review or adjust any OCR field before saving to{" "}
-                        {workspaceMode === "REAL" ? "My Real Desk" : "Demo Preview"}
+                        Review or adjust any OCR field before saving under{" "}
+                        <strong className="text-slate-700 dark:text-slate-300">
+                          {selectedBroker}
+                        </strong>{" "}
+                        ({workspaceMode === "REAL" ? "My Real Desk" : "Demo Preview"})
                       </p>
                     </div>
                     <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-num text-[10px] font-semibold text-emerald-700 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
@@ -1129,7 +1085,7 @@ export function SyncGrowwModal({
                     <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                       <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Duplicate detected: this exact (symbol, date, buy avg, sell avg, qty) trade already exists in your desk.
+                        Duplicate detected: this exact (symbol, date, buy avg, sell avg, qty) trade already exists under {selectedBroker}.
                       </span>
                     </div>
                   )}
@@ -1330,17 +1286,237 @@ export function SyncGrowwModal({
                       <CheckCircle2 className="h-4 w-4" />
                       {busy
                         ? "Saving..."
-                        : workspaceMode === "REAL"
-                        ? "Save Trade to My Real Desk"
-                        : "Save Trade to Demo Preview"}
+                        : `Save ${selectedBroker} Trade to ${
+                            workspaceMode === "REAL"
+                              ? "My Real Desk"
+                              : "Demo Preview"
+                          }`}
                     </button>
                   </div>
                 </form>
               )}
             </div>
           )}
+
+          {/* TAB 3: QUICK DAILY SNAPSHOT (10-SECOND SYNC) */}
+          {tab === "SNAPSHOT" && (
+            <form onSubmit={handleSnapshotSubmit} className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#1C212C] dark:bg-[#10131A]">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                    <ClipboardPaste className="h-3.5 w-3.5 text-emerald-600 dark:text-[#00D09C]" />
+                    <span>
+                      Smart Paste from {selectedBroker} Web / App (Optional)
+                    </span>
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-[#00D09C]">
+                    <Sparkles className="h-3 w-3" /> Auto-extracts ₹ values
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={pasteRaw}
+                  onChange={(e) => handleAutoParsePaste(e.target.value)}
+                  placeholder={BROKER_SNAPSHOT_PLACEHOLDERS[selectedBroker]}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Available Cash (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={availableCash}
+                    onChange={(e) => setAvailableCash(e.target.value)}
+                    placeholder="e.g. 142500"
+                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Margin Used (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={marginUsed}
+                    onChange={(e) => setMarginUsed(e.target.value)}
+                    placeholder="e.g. 64000"
+                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Today&apos;s Gross P&amp;L (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={todayPnl}
+                    onChange={(e) => setTodayPnl(e.target.value)}
+                    placeholder="e.g. 5420 or -2100"
+                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Charges &amp; Taxes (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={charges}
+                    onChange={(e) => setCharges(e.target.value)}
+                    placeholder="e.g. 185"
+                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    value={snapDate}
+                    onChange={(e) => setSnapDate(e.target.value)}
+                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Primary Segment
+                  </label>
+                  <select
+                    value={snapSegment}
+                    onChange={(e) =>
+                      setSnapSegment(e.target.value as SegmentType)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                  >
+                    {SEGMENTS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Strategy
+                  </label>
+                  <select
+                    value={snapStrategy}
+                    onChange={(e) => setSnapStrategy(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                  >
+                    <option value="">No Strategy</option>
+                    {STRATEGY_PRESETS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Snapshot Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={snapNotes}
+                    onChange={(e) => setSnapNotes(e.target.value)}
+                    placeholder={`End-of-day ${selectedBroker} summary`}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={syncCapitalToCashPlusMargin}
+                  onChange={(e) =>
+                    setSyncCapitalToCashPlusMargin(e.target.checked)
+                  }
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-[#090B0F] dark:text-[#00D09C]"
+                />
+                <span>
+                  Align {selectedBroker} Balance with Available Cash + Margin Used
+                </span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-[#00D09C]/30 dark:bg-[#0E1517] sm:grid-cols-4">
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                    {selectedBroker} Balance
+                  </p>
+                  <p className="font-num mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    {formatINR(previewBrokerBalance)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                    Margin Used
+                  </p>
+                  <p className="font-num mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    {formatINR(previewMargin)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                    Available Cash
+                  </p>
+                  <p className="font-num mt-0.5 text-xs font-semibold text-emerald-700 dark:text-[#00D09C]">
+                    {formatINR(previewCash)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                    Net Won (After Tax)
+                  </p>
+                  <p
+                    className={`font-num mt-0.5 text-xs font-semibold ${
+                      previewNetToday >= 0
+                        ? "text-emerald-600 dark:text-[#00D09C]"
+                        : "text-red-600 dark:text-red-400"
+                    }`}
+                  >
+                    {formatINR(previewNetToday, { showSign: true })}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {busy ? "Saving..." : `Save ${selectedBroker} Snapshot`}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
     </div>
   );
 }
+
+export const SyncBrokersModal = SyncGrowwModal;

@@ -5,20 +5,25 @@ import type {
   LedgerEntry,
   ParsedImportRow,
   SegmentType,
+  TaxBreakdown,
 } from "../types/trading";
 import { estimateGrowwCharges } from "./growwCharges";
+import { detectIndexSpec } from "./growwScreenshotParser";
+
+const round2 = (n: number) => Number((Number.isFinite(n) ? n : 0).toFixed(2));
 
 function normalizeHeader(h: unknown): string {
   return String(h ?? "")
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ");
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
 function parseNumber(val: unknown): number {
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
   const cleaned = String(val ?? "")
-    .replace(/[₹,\s]/g, "")
+    .replace(/[₹Rs,\s]/gi, "")
     .replace(/\(([^)]+)\)/, "-$1");
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : 0;
@@ -63,17 +68,12 @@ function parseDateToISO(val: unknown): string | null {
 
 function inferSegmentFromSymbol(symbol: string, rawSegment: string): SegmentType {
   const s = `${symbol} ${rawSegment}`.toUpperCase();
-  if (s.includes("BANKNIFTY")) return "BANKNIFTY F&O";
+  if (s.includes("BANKNIFTY") || s.includes("BANK NIFTY")) return "BANKNIFTY F&O";
   if (s.includes("NIFTY")) return "NIFTY F&O";
   if (s.includes("SENSEX") || s.includes("BANKEX")) return "SENSEX F&O";
   if (
-    s.includes("CE") ||
-    s.includes("PE") ||
-    s.includes("FUT") ||
-    s.includes("F&O") ||
-    s.includes("FO") ||
-    s.includes("NFO") ||
-    s.includes("OPT")
+    /\b(CE|PE|FUT|CALL|PUT|OPT)\b/.test(s) ||
+    /F&O|\bFO\b|\bNFO\b|\bBFO\b/.test(s)
   ) {
     return "Stock Options";
   }
@@ -85,20 +85,174 @@ function inferSegmentFromSymbol(symbol: string, rawSegment: string): SegmentType
 
 function findColumnIndex(headers: string[], candidates: string[]): number {
   for (const cand of candidates) {
-    const idx = headers.findIndex((h) => h === cand || h.includes(cand));
-    if (idx !== -1) return idx;
+    const exactIdx = headers.findIndex((h) => h === cand);
+    if (exactIdx !== -1) return exactIdx;
+  }
+  for (const cand of candidates) {
+    const partialIdx = headers.findIndex((h) => h.includes(cand));
+    if (partialIdx !== -1) return partialIdx;
   }
   return -1;
 }
 
+export function normalizeSymbolForDedup(symbol: string): string {
+  return symbol
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 48);
+}
+
 /**
- * Parses Groww (.xlsx / .csv), Zerodha Console, Upstox, or Angel One reports.
- * Handles Groww's multi-row metadata preambles by scanning for the header row.
+ * Canonical per-broker deduplication signature:
+ * (symbol, trade_date, buy_avg, sell_avg, qty)
+ */
+export function buildCanonicalTradeTupleKey(params: {
+  symbol: string;
+  tradeDate: string;
+  buyAvg: number;
+  sellAvg: number;
+  qty: number;
+}): string {
+  return `${normalizeSymbolForDedup(params.symbol)}|${params.tradeDate}|${params.buyAvg.toFixed(2)}|${params.sellAvg.toFixed(2)}|${Math.round(Math.abs(params.qty))}`;
+}
+
+export function extractTupleKeyFromEntry(entry: LedgerEntry): string | null {
+  const tb = entry.tax_breakdown;
+  if (
+    tb &&
+    (typeof tb.buy_avg === "number" ||
+      typeof tb.sell_avg === "number" ||
+      typeof tb.qty === "number")
+  ) {
+    const notesSym = (entry.notes ?? "").split(/\s*(?:\(|—|- Imported)/)[0].trim();
+    const sym = notesSym || entry.segment || "TRADE";
+    return buildCanonicalTradeTupleKey({
+      symbol: sym,
+      tradeDate: entry.entry_date,
+      buyAvg: Number(tb.buy_avg ?? 0),
+      sellAvg: Number(tb.sell_avg ?? 0),
+      qty: Number(tb.qty ?? 0),
+    });
+  }
+  return null;
+}
+
+interface RawTradebookFill {
+  isoDate: string;
+  symbol: string;
+  rawSeg: string;
+  side: "BUY" | "SELL";
+  qty: number;
+  price: number;
+  charges: number;
+}
+
+function pairTradebookFills(
+  fills: RawTradebookFill[],
+): Array<{
+  isoDate: string;
+  symbol: string;
+  rawSeg: string;
+  qty: number;
+  buyAvg: number;
+  sellAvg: number;
+  buyValue: number;
+  sellValue: number;
+  grossAmount: number;
+  charges: number;
+  tradeCount: number;
+}> {
+  // Group by symbol + date first; if unequal, pair FIFO per symbol across dates
+  const bySymbol = new Map<string, RawTradebookFill[]>();
+  for (const f of fills) {
+    const key = f.symbol.toUpperCase();
+    const arr = bySymbol.get(key) ?? [];
+    arr.push(f);
+    bySymbol.set(key, arr);
+  }
+
+  const paired: Array<{
+    isoDate: string;
+    symbol: string;
+    rawSeg: string;
+    qty: number;
+    buyAvg: number;
+    sellAvg: number;
+    buyValue: number;
+    sellValue: number;
+    grossAmount: number;
+    charges: number;
+    tradeCount: number;
+  }> = [];
+
+  for (const group of bySymbol.values()) {
+    const byDate = new Map<string, RawTradebookFill[]>();
+    for (const f of group) {
+      const arr = byDate.get(f.isoDate) ?? [];
+      arr.push(f);
+      byDate.set(f.isoDate, arr);
+    }
+
+    for (const [isoDate, dayFills] of byDate.entries()) {
+      let buyQty = 0;
+      let buyAmt = 0;
+      let sellQty = 0;
+      let sellAmt = 0;
+      let chargesSum = 0;
+
+      for (const f of dayFills) {
+        chargesSum += f.charges;
+        if (f.side === "BUY") {
+          buyQty += f.qty;
+          buyAmt += f.qty * f.price;
+        } else {
+          sellQty += f.qty;
+          sellAmt += f.qty * f.price;
+        }
+      }
+
+      const matchedQty =
+        buyQty > 0 && sellQty > 0
+          ? Math.min(buyQty, sellQty)
+          : Math.max(buyQty, sellQty);
+      if (matchedQty <= 0) continue;
+
+      const buyAvg = buyQty > 0 ? buyAmt / buyQty : 0;
+      const sellAvg = sellQty > 0 ? sellAmt / sellQty : 0;
+      const buyValue = buyAvg * matchedQty;
+      const sellValue = sellAvg * matchedQty;
+      const grossAmount =
+        buyQty > 0 && sellQty > 0 ? sellValue - buyValue : 0;
+
+      paired.push({
+        isoDate,
+        symbol: dayFills[0].symbol,
+        rawSeg: dayFills[0].rawSeg,
+        qty: matchedQty,
+        buyAvg: round2(buyAvg),
+        sellAvg: round2(sellAvg),
+        buyValue: round2(buyValue),
+        sellValue: round2(sellValue),
+        grossAmount: round2(grossAmount),
+        charges: round2(chargesSum),
+        tradeCount: Math.max(1, Math.floor(dayFills.length / 2)),
+      });
+    }
+  }
+
+  return paired;
+}
+
+/**
+ * Parses Groww, Zerodha Console, Upstox, or Angel One Excel/CSV P&L & Tradebook reports.
+ * Handles multi-row metadata preambles and computes unified Indian F&O tax, margin, and lot-size metrics.
  */
 export async function parseBrokerReportFile(
   file: File,
   brokerName: BrokerName,
   existingEntries: LedgerEntry[],
+  brokerId?: string,
 ): Promise<{
   rows: ParsedImportRow[];
   sheetSummary: string;
@@ -106,13 +260,21 @@ export async function parseBrokerReportFile(
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: "array", cellDates: false });
 
-  const existingSignatures = new Set(
-    existingEntries.map((e) =>
-      e.external_ref
-        ? e.external_ref
-        : `${e.entry_date}|${e.segment ?? ""}|${e.gross_amount.toFixed(2)}|${(e.notes ?? "").slice(0, 40)}`,
-    ),
-  );
+  // Scope duplicate detection strictly to entries belonging to this broker (when brokerId is supplied)
+  const scopedExisting = brokerId
+    ? existingEntries.filter((e) => e.broker_id === brokerId)
+    : existingEntries;
+
+  const existingSignatures = new Set<string>();
+  const existingTupleKeys = new Set<string>();
+  for (const e of scopedExisting) {
+    if (e.external_ref) existingSignatures.add(e.external_ref);
+    existingSignatures.add(
+      `${e.entry_date}|${e.segment ?? ""}|${e.gross_amount.toFixed(2)}|${(e.notes ?? "").slice(0, 40)}`,
+    );
+    const tupleKey = extractTupleKeyFromEntry(e);
+    if (tupleKey) existingTupleKeys.add(tupleKey);
+  }
 
   const parsedRows: ParsedImportRow[] = [];
   const sheetsProcessed: string[] = [];
@@ -129,6 +291,157 @@ export async function parseBrokerReportFile(
       )
     : workbook.SheetNames;
 
+  const brokerSlug = brokerName.toLowerCase().replace(/\s+/g, "_");
+  const brokerTag = `${brokerName.toLowerCase().replace(/\s+/g, "-")}-import`;
+
+  const pushNormalizedRow = (params: {
+    isoDate: string;
+    symbolRaw: string;
+    rawSeg: string;
+    qty: number;
+    buyAvg: number;
+    sellAvg: number;
+    buyValue: number;
+    sellValue: number;
+    grossAmount: number;
+    charges: number;
+    tradeCount: number;
+  }) => {
+    const {
+      isoDate,
+      symbolRaw,
+      rawSeg,
+      qty,
+      buyAvg: rawBuyAvg,
+      sellAvg: rawSellAvg,
+      buyValue: rawBuyVal,
+      sellValue: rawSellVal,
+      grossAmount: rawGross,
+      charges: rawCharges,
+      tradeCount,
+    } = params;
+
+    const segment = inferSegmentFromSymbol(symbolRaw, rawSeg);
+    const { lotSize } = detectIndexSpec(`${symbolRaw} ${rawSeg}`);
+
+    let buyAvg = rawBuyAvg;
+    let sellAvg = rawSellAvg;
+    let buyValue = rawBuyVal;
+    let sellValue = rawSellVal;
+
+    if (buyAvg === 0 && buyValue > 0 && qty > 0) buyAvg = buyValue / qty;
+    if (sellAvg === 0 && sellValue > 0 && qty > 0) sellAvg = sellValue / qty;
+    if (buyValue === 0 && buyAvg > 0 && qty > 0) buyValue = buyAvg * qty;
+    if (sellValue === 0 && sellAvg > 0 && qty > 0) sellValue = sellAvg * qty;
+
+    const grossAmount =
+      rawGross !== 0
+        ? rawGross
+        : sellValue > 0 && buyValue > 0
+          ? sellValue - buyValue
+          : 0;
+
+    let charges = rawCharges;
+    if (charges === 0 && grossAmount !== 0) {
+      const turnover = buyValue + sellValue;
+      charges = estimateGrowwCharges({
+        segment,
+        grossPnl: grossAmount,
+        turnoverOverride: turnover > 0 ? turnover : undefined,
+      }).total;
+    }
+
+    const grossRounded = round2(grossAmount);
+    const chargesRounded = round2(charges);
+    const netRounded = round2(grossRounded - chargesRounded);
+
+    const buyAvgRounded = round2(buyAvg);
+    const sellAvgRounded = round2(sellAvg);
+    const qtyRounded = Math.round(Math.abs(qty));
+
+    // Unified Indian F&O engine: Margin Used = Buy Avg × Qty (or Buy Value fallback)
+    const marginUsed =
+      qtyRounded > 0 && buyAvgRounded > 0
+        ? round2(buyAvgRounded * qtyRounded)
+        : buyValue > 0
+          ? round2(buyValue)
+          : 0;
+
+    // Brokerage ₹40 per round-trip trade (₹20 buy + ₹20 sell), Govt Taxes = remainder
+    const brokerage = round2(40 * Math.max(1, tradeCount));
+    const govtTaxes = round2(Math.max(0, chargesRounded - brokerage));
+
+    const taxBreakdown: TaxBreakdown = {
+      brokerage,
+      govt_taxes: govtTaxes,
+      govtTaxesTotal: govtTaxes,
+      buy_avg: buyAvgRounded,
+      sell_avg: sellAvgRounded,
+      qty: qtyRounded,
+      lot_size: lotSize,
+      stt: 0,
+      exchangeTxn: 0,
+      sebi: 0,
+      stampDuty: 0,
+      gst: 0,
+      total: chargesRounded,
+    };
+
+    const qtyText = qtyRounded > 0 ? ` (Qty: ${qtyRounded})` : "";
+    const notes = `${symbolRaw}${qtyText} — Imported ${brokerName} report`;
+
+    const symSlug = normalizeSymbolForDedup(symbolRaw);
+    const baseRef =
+      qtyRounded > 0 && (buyAvgRounded > 0 || sellAvgRounded > 0)
+        ? `import_${brokerSlug}_${isoDate}_${symSlug}_${buyAvgRounded.toFixed(2)}_${sellAvgRounded.toFixed(2)}_${qtyRounded}`
+        : `import_${brokerSlug}_${isoDate}_${symSlug}_${grossRounded.toFixed(2)}`;
+    const occ = (fileRefCounts.get(baseRef) ?? 0) + 1;
+    fileRefCounts.set(baseRef, occ);
+    const externalRef = `${baseRef}_${occ}`;
+
+    const tupleKey =
+      qtyRounded > 0
+        ? buildCanonicalTradeTupleKey({
+            symbol: symbolRaw,
+            tradeDate: isoDate,
+            buyAvg: buyAvgRounded,
+            sellAvg: sellAvgRounded,
+            qty: qtyRounded,
+          })
+        : null;
+
+    const fallbackSig = `${isoDate}|${segment}|${grossRounded.toFixed(2)}|${notes.slice(0, 40)}`;
+
+    const isDuplicate =
+      existingSignatures.has(externalRef) ||
+      existingSignatures.has(baseRef) ||
+      existingSignatures.has(fallbackSig) ||
+      (tupleKey !== null && existingTupleKeys.has(tupleKey));
+
+    parsedRows.push({
+      entry_date: isoDate,
+      broker_name: brokerName,
+      entry_type: "TRADE",
+      segment,
+      symbol: symbolRaw,
+      buy_avg: buyAvgRounded,
+      sell_avg: sellAvgRounded,
+      buy_value: buyValue > 0 ? round2(buyValue) : undefined,
+      sell_value: sellValue > 0 ? round2(sellValue) : undefined,
+      quantity: qtyRounded > 0 ? qtyRounded : undefined,
+      gross_amount: grossRounded,
+      charges: chargesRounded,
+      net_amount: netRounded,
+      margin_used: marginUsed,
+      strategy: "",
+      tax_breakdown: taxBreakdown,
+      notes,
+      tags: [brokerTag],
+      external_ref: externalRef,
+      isDuplicate,
+    });
+  };
+
   for (const sheetName of targetSheets) {
     const sheet = workbook.Sheets[sheetName];
     const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
@@ -137,10 +450,10 @@ export async function parseBrokerReportFile(
     });
     if (matrix.length === 0) continue;
 
-    // Scan first 30 rows to locate actual column header row
+    // Scan first 35 rows to locate actual column header row (supports Zerodha/Groww/Upstox/Angel preambles)
     let headerRowIdx = -1;
     let headers: string[] = [];
-    for (let i = 0; i < Math.min(30, matrix.length); i++) {
+    for (let i = 0; i < Math.min(35, matrix.length); i++) {
       const candidate = matrix[i].map(normalizeHeader);
       const hasSymbol = candidate.some(
         (h) =>
@@ -148,16 +461,21 @@ export async function parseBrokerReportFile(
           h.includes("stock name") ||
           h.includes("scrip") ||
           h.includes("contract") ||
-          h.includes("instrument"),
+          h.includes("instrument") ||
+          h.includes("company"),
       );
-      const hasPnlOrDate = candidate.some(
+      const hasMetric = candidate.some(
         (h) =>
           h.includes("p l") ||
           h.includes("pnl") ||
           h.includes("profit") ||
-          h.includes("date"),
+          h.includes("date") ||
+          h.includes("buy value") ||
+          h.includes("buy avg") ||
+          h.includes("sell avg") ||
+          h.includes("trade type"),
       );
-      if (hasSymbol && hasPnlOrDate) {
+      if (hasSymbol && hasMetric) {
         headerRowIdx = i;
         headers = candidate;
         break;
@@ -173,19 +491,29 @@ export async function parseBrokerReportFile(
       "execution date",
       "trade date",
       "order execution time",
+      "buy sell date",
       "date",
       "entry date",
     ]);
     const symbolIdx = findColumnIndex(headers, [
       "stock name",
+      "scrip contract",
       "contract",
-      "trading symbol",
-      "symbol",
       "scrip name",
+      "trading symbol",
+      "tradingsymbol",
+      "symbol",
       "scrip",
       "instrument",
+      "company name",
     ]);
-    const segIdx = findColumnIndex(headers, ["segment", "exchange", "product", "type"]);
+    const segIdx = findColumnIndex(headers, [
+      "segment",
+      "exchange",
+      "product",
+      "instrument type",
+    ]);
+
     const grossIdx = findColumnIndex(headers, [
       "realised p l",
       "realized p l",
@@ -193,119 +521,224 @@ export async function parseBrokerReportFile(
       "realized pnl",
       "gross p l",
       "gross pnl",
+      "booked p l",
+      "booked pnl",
+      "profit loss",
       "p l",
       "pnl",
-      "profit loss",
-      "net p l",
     ]);
+    const netPnlFallbackIdx = findColumnIndex(headers, [
+      "net realised p l",
+      "net realized p l",
+      "net p l",
+      "net pnl",
+    ]);
+
     const chargesIdx = findColumnIndex(headers, [
       "total charges",
-      "charges",
       "brokerage taxes",
-      "brokerage",
+      "brokerage and taxes",
+      "charges taxes",
+      "taxes charges",
+      "charges",
       "taxes",
+      "total tax",
     ]);
-    const buyValIdx = findColumnIndex(headers, ["buy value", "buy amount", "turnover"]);
-    const sellValIdx = findColumnIndex(headers, ["sell value", "sell amount"]);
-    const qtyIdx = findColumnIndex(headers, ["quantity", "qty"]);
 
-    // Optional separate brokerage / tax columns in Groww P&L reports
-    const extraChargeIndices = headers
-      .map((h, idx) =>
-        [
+    // Itemized statutory & brokerage columns (Zerodha Tax P&L / Console, Upstox, Angel One, Groww)
+    const itemizedChargeIndices = headers
+      .map((h, idx) => {
+        if (idx === chargesIdx) return -1;
+        const isChargeCol = [
+          "brokerage",
           "stt",
-          "sebi",
-          "gst",
-          "stamp duty",
+          "exchange transaction",
           "exchange txn",
-          "dp charges",
+          "sebi",
+          "stamp",
+          "gst",
+          "cgst",
+          "sgst",
+          "igst",
           "ipft",
-        ].some((k) => h.includes(k))
-          ? idx
-          : -1,
-      )
+          "dp charges",
+          "clearing",
+          "other charges",
+        ].some((k) => h.includes(k));
+        return isChargeCol ? idx : -1;
+      })
       .filter((idx) => idx !== -1);
+
+    const qtyIdx = findColumnIndex(headers, [
+      "quantity",
+      "qty",
+      "traded qty",
+      "net qty",
+    ]);
+    const buyQtyIdx = findColumnIndex(headers, ["buy qty", "buy quantity"]);
+    const sellQtyIdx = findColumnIndex(headers, ["sell qty", "sell quantity"]);
+
+    const buyAvgIdx = findColumnIndex(headers, [
+      "buy avg",
+      "buy rate",
+      "buy price",
+      "avg buy price",
+      "avg buy",
+    ]);
+    const sellAvgIdx = findColumnIndex(headers, [
+      "sell avg",
+      "sell rate",
+      "sell price",
+      "avg sell price",
+      "avg sell",
+    ]);
+    const buyValIdx = findColumnIndex(headers, [
+      "buy value",
+      "buy amount",
+      "buy amt",
+      "turnover",
+    ]);
+    const sellValIdx = findColumnIndex(headers, [
+      "sell value",
+      "sell amount",
+      "sell amt",
+    ]);
+
+    // Raw Tradebook format detection (Zerodha/Upstox/Angel Tradebook CSV: trade_type + price without P&L)
+    const tradeTypeIdx = findColumnIndex(headers, [
+      "trade type",
+      "transaction type",
+      "buy sell",
+      "side",
+    ]);
+    const tradePriceIdx = findColumnIndex(headers, [
+      "price",
+      "trade price",
+      "avg price",
+      "rate",
+    ]);
+
+    const isRawTradebook =
+      grossIdx === -1 &&
+      netPnlFallbackIdx === -1 &&
+      buyAvgIdx === -1 &&
+      sellAvgIdx === -1 &&
+      tradeTypeIdx !== -1 &&
+      tradePriceIdx !== -1;
+
+    if (isRawTradebook) {
+      const fills: RawTradebookFill[] = [];
+      for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+        const row = matrix[r];
+        if (!row || row.every((c) => String(c ?? "").trim() === "")) continue;
+        const symbolRaw =
+          symbolIdx >= 0 ? String(row[symbolIdx] ?? "").trim() : "";
+        if (!symbolRaw || symbolRaw.toLowerCase().startsWith("total")) continue;
+        const sideRaw = String(row[tradeTypeIdx] ?? "")
+          .trim()
+          .toUpperCase();
+        const side: "BUY" | "SELL" | null = sideRaw.startsWith("B")
+          ? "BUY"
+          : sideRaw.startsWith("S")
+            ? "SELL"
+            : null;
+        if (!side) continue;
+        const qty =
+          qtyIdx >= 0 ? Math.abs(parseNumber(row[qtyIdx])) : 0;
+        const price = Math.abs(parseNumber(row[tradePriceIdx]));
+        if (qty <= 0 || price <= 0) continue;
+
+        const isoDate =
+          (dateIdx >= 0 ? parseDateToISO(row[dateIdx]) : null) ??
+          new Date().toISOString().slice(0, 10);
+        const rawSeg = segIdx >= 0 ? String(row[segIdx] ?? "") : sheetName;
+        const aggCharges =
+          chargesIdx >= 0 ? Math.abs(parseNumber(row[chargesIdx])) : 0;
+        const itemizedCharges = itemizedChargeIndices.reduce(
+          (sum, idx) => sum + Math.abs(parseNumber(row[idx])),
+          0,
+        );
+        const charges = aggCharges > 0 ? aggCharges : itemizedCharges;
+
+        fills.push({
+          isoDate,
+          symbol: symbolRaw,
+          rawSeg,
+          side,
+          qty,
+          price,
+          charges,
+        });
+      }
+
+      for (const p of pairTradebookFills(fills)) {
+        pushNormalizedRow({ ...p, symbolRaw: p.symbol });
+      }
+      continue;
+    }
 
     for (let r = headerRowIdx + 1; r < matrix.length; r++) {
       const row = matrix[r];
       if (!row || row.every((c) => String(c ?? "").trim() === "")) continue;
 
-      const symbolRaw = symbolIdx >= 0 ? String(row[symbolIdx] ?? "").trim() : "";
+      const symbolRaw =
+        symbolIdx >= 0 ? String(row[symbolIdx] ?? "").trim() : "";
       if (!symbolRaw || symbolRaw.toLowerCase().startsWith("total")) continue;
 
       const isoDate =
         (dateIdx >= 0 ? parseDateToISO(row[dateIdx]) : null) ??
         new Date().toISOString().slice(0, 10);
 
-      const grossAmount = grossIdx >= 0 ? parseNumber(row[grossIdx]) : 0;
-      if (grossAmount === 0 && grossIdx >= 0) {
-        // Skip zero-P&L summary lines unless quantity > 0
-        const qty = qtyIdx >= 0 ? parseNumber(row[qtyIdx]) : 0;
-        if (qty === 0) continue;
+      const effectiveGrossIdx =
+        grossIdx >= 0 ? grossIdx : netPnlFallbackIdx;
+      const grossAmount =
+        effectiveGrossIdx >= 0 ? parseNumber(row[effectiveGrossIdx]) : 0;
+
+      const buyQty = buyQtyIdx >= 0 ? Math.abs(parseNumber(row[buyQtyIdx])) : 0;
+      const sellQty =
+        sellQtyIdx >= 0 ? Math.abs(parseNumber(row[sellQtyIdx])) : 0;
+      const singleQty = qtyIdx >= 0 ? Math.abs(parseNumber(row[qtyIdx])) : 0;
+      const qty =
+        singleQty > 0
+          ? singleQty
+          : buyQty > 0 && sellQty > 0
+            ? Math.min(buyQty, sellQty)
+            : Math.max(buyQty, sellQty);
+
+      if (grossAmount === 0 && effectiveGrossIdx >= 0 && qty === 0) {
+        continue;
       }
 
       const rawSeg = segIdx >= 0 ? String(row[segIdx] ?? "") : sheetName;
-      const segment = inferSegmentFromSymbol(symbolRaw, rawSeg);
 
-      let charges = chargesIdx >= 0 ? Math.abs(parseNumber(row[chargesIdx])) : 0;
-      if (charges === 0 && extraChargeIndices.length > 0) {
-        charges = extraChargeIndices.reduce(
-          (sum, idx) => sum + Math.abs(parseNumber(row[idx])),
-          0,
-        );
-      }
+      const aggCharges =
+        chargesIdx >= 0 ? Math.abs(parseNumber(row[chargesIdx])) : 0;
+      const itemizedCharges = itemizedChargeIndices.reduce(
+        (sum, idx) => sum + Math.abs(parseNumber(row[idx])),
+        0,
+      );
+      const charges = aggCharges > 0 ? aggCharges : itemizedCharges;
 
+      const buyAvg = buyAvgIdx >= 0 ? Math.abs(parseNumber(row[buyAvgIdx])) : 0;
+      const sellAvg =
+        sellAvgIdx >= 0 ? Math.abs(parseNumber(row[sellAvgIdx])) : 0;
       const buyValue =
         buyValIdx >= 0 ? Math.abs(parseNumber(row[buyValIdx])) : 0;
       const sellValue =
         sellValIdx >= 0 ? Math.abs(parseNumber(row[sellValIdx])) : 0;
-      const quantityVal = qtyIdx >= 0 ? Math.abs(parseNumber(row[qtyIdx])) : 0;
 
-      // If report only had gross P&L and no charge columns, estimate charges cleanly
-      if (charges === 0 && grossAmount !== 0) {
-        const turnover = buyValue + sellValue;
-        charges = estimateGrowwCharges({
-          segment,
-          grossPnl: grossAmount,
-          turnoverOverride: turnover > 0 ? turnover : undefined,
-        }).total;
-      }
-
-      const grossRounded = Number(grossAmount.toFixed(2));
-      const chargesRounded = Number(charges.toFixed(2));
-      const netRounded = Number((grossRounded - chargesRounded).toFixed(2));
-
-      const qtyText = qtyIdx >= 0 && row[qtyIdx] ? ` (Qty: ${row[qtyIdx]})` : "";
-      const notes = `${symbolRaw}${qtyText} — Imported ${brokerName} report`;
-      const baseRef = `import_${brokerName.toLowerCase().replace(/\s+/g, "_")}_${isoDate}_${symbolRaw.replace(/[^a-zA-Z0-9]/g, "")}_${grossRounded}`;
-      const occ = (fileRefCounts.get(baseRef) ?? 0) + 1;
-      fileRefCounts.set(baseRef, occ);
-      const externalRef = `${baseRef}_${occ}`;
-      const fallbackSig = `${isoDate}|${segment}|${grossRounded.toFixed(2)}|${notes.slice(0, 40)}`;
-
-      const isDuplicate =
-        existingSignatures.has(externalRef) ||
-        existingSignatures.has(baseRef) ||
-        existingSignatures.has(fallbackSig);
-
-      parsedRows.push({
-        entry_date: isoDate,
-        broker_name: brokerName,
-        entry_type: "TRADE",
-        segment,
-        symbol: symbolRaw,
-        buy_value: buyValue > 0 ? Number(buyValue.toFixed(2)) : undefined,
-        sell_value: sellValue > 0 ? Number(sellValue.toFixed(2)) : undefined,
-        quantity: quantityVal > 0 ? quantityVal : undefined,
-        gross_amount: grossRounded,
-        charges: chargesRounded,
-        net_amount: netRounded,
-        margin_used: buyValue > 0 ? Number(buyValue.toFixed(2)) : 0,
-        strategy: "",
-        notes,
-        tags: [`${brokerName.toLowerCase().replace(/\s+/g, "-")}-import`],
-        external_ref: externalRef,
-        isDuplicate,
+      pushNormalizedRow({
+        isoDate,
+        symbolRaw,
+        rawSeg,
+        qty,
+        buyAvg,
+        sellAvg,
+        buyValue,
+        sellValue,
+        grossAmount,
+        charges,
+        tradeCount: 1,
       });
     }
   }
@@ -314,8 +747,8 @@ export async function parseBrokerReportFile(
     rows: parsedRows,
     sheetSummary:
       sheetsProcessed.length > 0
-        ? `Parsed ${parsedRows.length} row(s) from ${sheetsProcessed.join(", ")}`
-        : "No recognized P&L / trade table headers found. Verify the file format.",
+        ? `Parsed ${parsedRows.length} ${brokerName} row(s) from ${sheetsProcessed.join(", ")}`
+        : `No recognized ${brokerName} P&L / Tradebook headers found. Verify the file format.`,
   };
 }
 
@@ -369,44 +802,47 @@ export function exportLedgerToCSV(entries: EnrichedLedgerEntry[]): string {
   return lines.join("\n");
 }
 
-export interface ParsedGrowwSnapshotText {
+export interface ParsedBrokerSnapshotText {
   availableCash?: number;
   marginUsed?: number;
   todayPnl?: number;
   charges?: number;
 }
 
+export type ParsedGrowwSnapshotText = ParsedBrokerSnapshotText;
+
 /**
- * Extracts Groww web dashboard numbers from copied clipboard text
- * (e.g. "Available Cash ₹1,42,500 Margin Used ₹64,000 Today's P&L +₹5,420 Charges ₹185").
+ * Extracts cash, margin, P&L, and charges from copied Groww, Zerodha Kite, Upstox, or Angel One dashboard text.
  */
-export function parseGrowwSnapshotText(raw: string): ParsedGrowwSnapshotText {
-  const result: ParsedGrowwSnapshotText = {};
+export function parseBrokerSnapshotText(raw: string): ParsedBrokerSnapshotText {
+  const result: ParsedBrokerSnapshotText = {};
   if (!raw.trim()) return result;
 
   const extractLabeled = (pattern: RegExp): number | undefined => {
     const m = raw.match(pattern);
     if (!m || !m[1]) return undefined;
-    const cleaned = m[1].replace(/[₹,\s]/g, "");
+    const cleaned = m[1].replace(/[₹Rs,\s]/gi, "");
     const n = Number(cleaned);
     return Number.isFinite(n) ? n : undefined;
   };
 
   result.availableCash = extractLabeled(
-    /(?:available\s*(?:cash|balance|margin|for\s*f&o)|cash\s*balance|clear\s*cash)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+    /(?:available\s*(?:cash|balance|margin|for\s*f&o)|opening\s*balance|cash\s*balance|clear\s*cash)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
   );
   result.marginUsed = extractLabeled(
-    /(?:margin\s*(?:used|utili[sz]ed)|used\s*margin)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+    /(?:margin\s*(?:used|utili[sz]ed)|used\s*margin|collateral\s*used)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
   );
   result.todayPnl = extractLabeled(
-    /(?:today(?:'s|s)?\s*(?:realis?ed\s*)?p&l|realis?ed\s*p&l|total\s*p&l|net\s*p&l|p&l)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+    /(?:today(?:'s|s)?\s*(?:realis[ea]d\s*|gross\s*)?p&l|realis[ea]d\s*p&l|booked\s*p&l|gross\s*p&l|total\s*p&l|net\s*p&l|p&l)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
   );
   result.charges = extractLabeled(
-    /(?:charges|brokerage(?:\s*&\s*taxes)?|taxes)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
+    /(?:total\s*charges|charges(?:\s*&\s*taxes)?|brokerage(?:\s*&\s*taxes)?|taxes)[^\d+-]*([+-]?\s*₹?\s*[\d,]+(?:\.\d+)?)/i,
   );
 
   return result;
 }
+
+export const parseGrowwSnapshotText = parseBrokerSnapshotText;
 
 export function downloadTextFile(
   filename: string,
