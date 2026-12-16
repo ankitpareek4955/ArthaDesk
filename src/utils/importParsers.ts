@@ -114,26 +114,39 @@ export function buildCanonicalTradeTupleKey(params: {
   buyAvg: number;
   sellAvg: number;
   qty: number;
+  grossPnl?: number;
 }): string {
-  return `${normalizeSymbolForDedup(params.symbol)}|${params.tradeDate}|${params.buyAvg.toFixed(2)}|${params.sellAvg.toFixed(2)}|${Math.round(Math.abs(params.qty))}`;
+  if (params.buyAvg > 0 || params.sellAvg > 0) {
+    return `${normalizeSymbolForDedup(params.symbol)}|${params.tradeDate}|${params.buyAvg.toFixed(2)}|${params.sellAvg.toFixed(2)}|${Math.round(Math.abs(params.qty))}`;
+  }
+  return `${normalizeSymbolForDedup(params.symbol)}|${params.tradeDate}|G:${Number(params.grossPnl ?? 0).toFixed(2)}`;
 }
 
 export function extractTupleKeyFromEntry(entry: LedgerEntry): string | null {
+  const notesSym = (entry.notes ?? "").split(/\s*(?:\(|—|- Imported)/)[0].trim();
+  const sym = notesSym || entry.segment || "TRADE";
   const tb = entry.tax_breakdown;
   if (
     tb &&
-    (typeof tb.buy_avg === "number" ||
-      typeof tb.sell_avg === "number" ||
-      typeof tb.qty === "number")
+    ((typeof tb.buy_avg === "number" && tb.buy_avg > 0) ||
+      (typeof tb.sell_avg === "number" && tb.sell_avg > 0))
   ) {
-    const notesSym = (entry.notes ?? "").split(/\s*(?:\(|—|- Imported)/)[0].trim();
-    const sym = notesSym || entry.segment || "TRADE";
     return buildCanonicalTradeTupleKey({
       symbol: sym,
       tradeDate: entry.entry_date,
       buyAvg: Number(tb.buy_avg ?? 0),
       sellAvg: Number(tb.sell_avg ?? 0),
       qty: Number(tb.qty ?? 0),
+    });
+  }
+  if (entry.entry_type === "TRADE") {
+    return buildCanonicalTradeTupleKey({
+      symbol: sym,
+      tradeDate: entry.entry_date,
+      buyAvg: 0,
+      sellAvg: 0,
+      qty: Number(tb?.qty ?? 0),
+      grossPnl: entry.gross_amount,
     });
   }
   return null;

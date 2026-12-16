@@ -101,7 +101,11 @@ export function parseVoiceTradeTranscript(raw: string): ParsedVoiceTrade {
   const strikePart = strikeMatch?.[1] ?? "";
   const optPart = strikeMatch?.[2] ?? optTypeMatch?.[1] ?? "";
   const symbol = [
-    indexLabel !== "F&O" ? indexLabel : "NIFTY",
+    ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "BANKEX"].includes(
+      indexLabel,
+    )
+      ? indexLabel
+      : "NIFTY",
     strikePart,
     optPart ? optPart.toUpperCase() : "",
   ]

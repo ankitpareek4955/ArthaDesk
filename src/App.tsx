@@ -103,6 +103,7 @@ export function App() {
     toggleHoliday,
     bulkImportEntries,
     updateBrokerMargin,
+    syncBrokerBalance,
     saveBrokerSnapshot,
     restoreBackupJSON,
     resetDemoData,
@@ -763,6 +764,7 @@ export function App() {
         onBulkImport={bulkImportEntries}
         onSaveSnapshot={saveBrokerSnapshot}
         onSaveScreenshotTrade={addEntry}
+        onSyncBrokerBalance={syncBrokerBalance}
       />
 
       <RiskRulesModal

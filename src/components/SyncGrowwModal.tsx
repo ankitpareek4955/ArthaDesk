@@ -9,10 +9,13 @@ import {
   FileSpreadsheet,
   Image as ImageIcon,
   Loader2,
+  Plus,
   Sparkles,
+  Trash2,
   Upload,
   X,
   Zap,
+  ZoomIn,
 } from "lucide-react";
 import type {
   BrokerSnapshotInput,
@@ -37,14 +40,14 @@ import {
   BROKER_THEMES,
   formatDateIN,
   formatINR,
-  formatPct,
   getTodayIST,
 } from "../utils/formatters";
 import {
   buildScreenshotExternalRef,
-  computeScreenshotMetrics,
+  buildTaxBreakdownFromStagedTrade,
   detectIndexSpec,
-  parseBrokerScreenshotOCR,
+  parseUniversalScreenshotOCR,
+  type StagedScreenshotTrade,
 } from "../utils/growwScreenshotParser";
 import {
   buildCanonicalTradeTupleKey,
@@ -52,6 +55,7 @@ import {
   parseBrokerReportFile,
   parseBrokerSnapshotText,
 } from "../utils/importParsers";
+import { preprocessImageForOcr } from "../utils/ocrImagePreprocessor";
 
 interface SyncBrokersModalProps {
   isOpen: boolean;
@@ -64,6 +68,24 @@ interface SyncBrokersModalProps {
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
   onSaveSnapshot: (input: BrokerSnapshotInput) => Promise<void>;
   onSaveScreenshotTrade: (input: NewEntryInput) => Promise<unknown>;
+  onSyncBrokerBalance?: (
+    brokerName: BrokerName,
+    targetBalance: number,
+  ) => Promise<void>;
+}
+
+interface UploadedScreenshotSummary {
+  id: string;
+  fileName: string;
+  previewUrl: string;
+  isDarkThemeDetected: boolean;
+  detectedBroker: BrokerName | null;
+  screenTotalPnl: number | null;
+  extractedBalance: number | null;
+  verifiedVsScreenTotal: boolean;
+  verificationMessage: string | null;
+  rawText: string;
+  reconstructedLines: string[];
 }
 
 type SyncTab = "REPORT" | "SCREENSHOT" | "SNAPSHOT";
@@ -86,18 +108,6 @@ const BROKER_SNAPSHOT_PLACEHOLDERS: Record<BrokerName, string> = {
     'Paste Angel One summary e.g. "Available cash ₹72,000 Margin utilized ₹28,500 Booked P&L +₹1,950 Charges ₹96"',
 };
 
-const SCREENSHOT_STRATEGY_OPTIONS = [
-  "ORB Breakout",
-  "VWAP Rejection",
-  "EMA Crossover",
-  "Support / Resistance",
-  "Expiry Gamma / Straddle",
-  "Momentum Scalp",
-  "Trend Continuation",
-] as const;
-
-const CUSTOM_STRATEGY_VALUE = "__CUSTOM__";
-
 export function SyncGrowwModal({
   isOpen,
   onClose,
@@ -108,7 +118,8 @@ export function SyncGrowwModal({
   workspaceMode,
   onBulkImport,
   onSaveSnapshot,
-  onSaveScreenshotTrade,
+  onSaveScreenshotTrade: _onSaveScreenshotTrade,
+  onSyncBrokerBalance,
 }: SyncBrokersModalProps) {
   const [selectedBroker, setSelectedBroker] =
     useState<BrokerName>(initialBroker);
@@ -165,31 +176,25 @@ export function SyncGrowwModal({
   const [syncCapitalToCashPlusMargin, setSyncCapitalToCashPlusMargin] =
     useState<boolean>(true);
 
-  // Tab 2: Upload Screenshot (OCR) state
-  const [shotPreviewUrl, setShotPreviewUrl] = useState<string | null>(null);
+  // Tab 2: Universal Multi-Image Screenshot OCR Staging state
+  const [uploadedShots, setUploadedShots] = useState<
+    UploadedScreenshotSummary[]
+  >([]);
+  const [activeShotId, setActiveShotId] = useState<string | null>(null);
+  const [zoomShotUrl, setZoomShotUrl] = useState<string | null>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(0);
   const [ocrStatus, setOcrStatus] = useState("");
-  const [ocrRawText, setOcrRawText] = useState("");
   const [showRawOcr, setShowRawOcr] = useState(false);
-  const [shotParsedReady, setShotParsedReady] = useState(false);
-
-  const [shotSymbol, setShotSymbol] = useState("");
-  const [shotDate, setShotDate] = useState(getTodayIST());
-  const [shotBuyAvg, setShotBuyAvg] = useState("");
-  const [shotSellAvg, setShotSellAvg] = useState("");
-  const [shotQty, setShotQty] = useState("65");
-  const [shotTradeCount, setShotTradeCount] = useState(1);
-  const [shotTotalCharges, setShotTotalCharges] = useState("40");
-  const [shotExtractedRealised, setShotExtractedRealised] = useState<
-    number | null
-  >(null);
-  const [shotStrategySelect, setShotStrategySelect] = useState<string>(
-    SCREENSHOT_STRATEGY_OPTIONS[0],
+  const [stagedTrades, setStagedTrades] = useState<StagedScreenshotTrade[]>([]);
+  const [shotBatchDate, setShotBatchDate] = useState<string>("");
+  const [shotBatchStrategy, setShotBatchStrategy] = useState<string>(
+    STRATEGY_PRESETS[0],
   );
-  const [shotCustomStrategy, setShotCustomStrategy] = useState("");
-  const [shotMistakeTag, setShotMistakeTag] = useState<string>("Followed Plan");
-  const [shotExpiryDay, setShotExpiryDay] = useState<boolean>(false);
+  const [shotBatchMistake, setShotBatchMistake] =
+    useState<string>("Followed Plan");
+  const [applyExtractedBalance, setApplyExtractedBalance] =
+    useState<boolean>(false);
 
   // Sync initialBroker whenever modal opens
   useEffect(() => {
@@ -210,12 +215,15 @@ export function SyncGrowwModal({
     );
   }, [isOpen, selectedBroker, selectedBrokerStats]);
 
-  // Clean up object URLs on unmount/replace
+  // Clean up preview object URLs when shots reset/unmount
   useEffect(() => {
     return () => {
-      if (shotPreviewUrl) URL.revokeObjectURL(shotPreviewUrl);
+      for (const s of uploadedShots) {
+        URL.revokeObjectURL(s.previewUrl);
+      }
     };
-  }, [shotPreviewUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSelectBroker = (broker: BrokerName) => {
     if (broker === selectedBroker) return;
@@ -225,80 +233,104 @@ export function SyncGrowwModal({
     setSummaryMsg("");
   };
 
-  const processScreenshotImage = useCallback(
-    async (file: File) => {
-      setErrorMsg("");
-      setShowRawOcr(false);
-      setOcrBusy(true);
-      setOcrProgress(5);
-      setOcrStatus(`Initializing local OCR engine for ${selectedBroker}...`);
+  const processScreenshotFiles = useCallback(async (files: File[]) => {
+    const imageFiles = files.filter((f) => f.type.startsWith("image/"));
+    if (imageFiles.length === 0) return;
 
-      const objectUrl = URL.createObjectURL(file);
-      setShotPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return objectUrl;
+    setErrorMsg("");
+    setShowRawOcr(false);
+    setOcrBusy(true);
+    setOcrProgress(5);
+
+    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    try {
+      setOcrStatus("Loading client-side OCR engine...");
+      worker = await createWorker("eng", 1, {
+        logger: (m) => {
+          if (typeof m.progress === "number" && m.status === "recognizing text") {
+            setOcrProgress((prev) =>
+              Math.max(prev, Math.min(96, Math.round(m.progress * 100))),
+            );
+          }
+        },
       });
 
-      let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
-      try {
-        worker = await createWorker("eng", 1, {
-          logger: (m) => {
-            if (typeof m.progress === "number") {
-              setOcrProgress(Math.max(5, Math.round(m.progress * 100)));
-            }
-            if (m.status) {
-              setOcrStatus(m.status);
-            }
-          },
+      const newShots: UploadedScreenshotSummary[] = [];
+      const newTrades: StagedScreenshotTrade[] = [];
+
+      for (let i = 0; i < imageFiles.length; i++) {
+        const file = imageFiles[i];
+        const shotId = `shot-${Date.now()}-${i}`;
+        setOcrStatus(
+          `Preprocessing image ${i + 1} of ${imageFiles.length} (dark/light & 2× upscale)...`,
+        );
+
+        const preprocessed = await preprocessImageForOcr(file);
+        setOcrStatus(
+          `Scanning image ${i + 1} of ${imageFiles.length}${
+            preprocessed.isDarkThemeDetected ? " (Dark Mode inverted)" : ""
+          }...`,
+        );
+
+        const result = await worker.recognize(
+          preprocessed.processedDataUrl,
+          undefined,
+          { blocks: true, text: true },
+        );
+
+        const parsed = parseUniversalScreenshotOCR(result.data, {
+          sourceImageId: shotId,
+          fallbackDate: getTodayIST(),
         });
 
-        const {
-          data: { text },
-        } = await worker.recognize(objectUrl);
+        newShots.push({
+          id: shotId,
+          fileName: file.name || `Screenshot ${i + 1}`,
+          previewUrl: preprocessed.originalPreviewUrl,
+          isDarkThemeDetected: preprocessed.isDarkThemeDetected,
+          detectedBroker: parsed.detectedBroker,
+          screenTotalPnl: parsed.screenTotalPnl,
+          extractedBalance: parsed.extractedBalance,
+          verifiedVsScreenTotal: parsed.verifiedVsScreenTotal,
+          verificationMessage: parsed.verificationMessage,
+          rawText: parsed.rawText,
+          reconstructedLines: parsed.reconstructedLines,
+        });
 
-        setOcrRawText(text);
-        const parsed = parseBrokerScreenshotOCR(text, selectedBroker);
-
-        setShotSymbol(parsed.symbol);
-        setShotDate(parsed.tradeDate);
-        setShotBuyAvg(parsed.buyAvg > 0 ? String(parsed.buyAvg) : "");
-        setShotSellAvg(parsed.sellAvg > 0 ? String(parsed.sellAvg) : "");
-        setShotQty(String(parsed.qty));
-        setShotTradeCount(parsed.tradeCount);
-        setShotTotalCharges(
-          parsed.totalCharges > 0
-            ? String(parsed.totalCharges)
-            : String(40 * parsed.tradeCount),
+        newTrades.push(...parsed.trades);
+        setOcrProgress(
+          Math.min(99, Math.round(((i + 1) / imageFiles.length) * 100)),
         );
-        setShotExtractedRealised(parsed.extractedRealisedPnl);
-        setShotExpiryDay(
-          inferExpiryDay({
-            date: parsed.tradeDate,
-            segment: parsed.segment,
-            text: parsed.symbol,
-          }),
-        );
-        setShotParsedReady(true);
-        setOcrProgress(100);
-        setOcrStatus("Extraction complete");
-      } catch (err) {
-        console.error("Tesseract OCR error:", err);
-        setErrorMsg(
-          formatSupabaseError(
-            err,
-            "Could not extract text from screenshot. Try a clearer crop or enter values manually below.",
-          ),
-        );
-        setShotParsedReady(true);
-      } finally {
-        if (worker) {
-          await worker.terminate();
-        }
-        setOcrBusy(false);
       }
-    },
-    [selectedBroker],
-  );
+
+      setUploadedShots((prev) => [...prev, ...newShots]);
+      setActiveShotId((prev) => prev ?? newShots[0]?.id ?? null);
+      setStagedTrades((prev) => [...prev, ...newTrades]);
+      setOcrProgress(100);
+      setOcrStatus(
+        `Extracted ${newTrades.length} trade row(s) from ${newShots.length} screenshot(s)`,
+      );
+
+      if (newTrades.length === 0) {
+        setErrorMsg(
+          "No structured trade rows were detected automatically. Use '+ Add Missing Row' below or inspect Raw OCR Text.",
+        );
+      }
+    } catch (err) {
+      console.error("Universal OCR error:", err);
+      setErrorMsg(
+        formatSupabaseError(
+          err,
+          "Could not extract text from screenshot. Try a clearer crop or add rows manually below.",
+        ),
+      );
+    } finally {
+      if (worker) {
+        await worker.terminate();
+      }
+      setOcrBusy(false);
+    }
+  }, []);
 
   // Support Ctrl+V image paste while Screenshot tab is active
   useEffect(() => {
@@ -306,90 +338,92 @@ export function SyncGrowwModal({
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
+      const pastedFiles: File[] = [];
       for (const item of Array.from(items)) {
         if (item.type.startsWith("image/")) {
           const file = item.getAsFile();
-          if (file) {
-            e.preventDefault();
-            processScreenshotImage(file);
-            break;
-          }
+          if (file) pastedFiles.push(file);
         }
+      }
+      if (pastedFiles.length > 0) {
+        e.preventDefault();
+        processScreenshotFiles(pastedFiles);
       }
     };
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, [isOpen, tab, processScreenshotImage]);
+  }, [isOpen, tab, processScreenshotFiles]);
 
-  const shotIndexSpec = useMemo(
-    () => detectIndexSpec(shotSymbol || "NIFTY"),
-    [shotSymbol],
+  const activeShot = useMemo(
+    () =>
+      uploadedShots.find((s) => s.id === activeShotId) ??
+      uploadedShots[0] ??
+      null,
+    [uploadedShots, activeShotId],
   );
 
-  const shotMetrics = useMemo(
-    () =>
-      computeScreenshotMetrics({
-        symbol: shotSymbol || "NIFTY",
-        buyAvg: Number(shotBuyAvg) || 0,
-        sellAvg: Number(shotSellAvg) || 0,
-        qty: Number(shotQty) || 0,
-        totalCharges: Math.abs(Number(shotTotalCharges) || 0),
-        tradeCount: shotTradeCount,
-        extractedRealisedPnl: shotExtractedRealised,
-      }),
-    [
-      shotSymbol,
-      shotBuyAvg,
-      shotSellAvg,
-      shotQty,
-      shotTotalCharges,
-      shotTradeCount,
-      shotExtractedRealised,
-    ],
-  );
+  const detectedBalanceCandidate = useMemo(() => {
+    for (let i = uploadedShots.length - 1; i >= 0; i--) {
+      if (uploadedShots[i].extractedBalance !== null) {
+        return uploadedShots[i].extractedBalance;
+      }
+    }
+    return null;
+  }, [uploadedShots]);
 
-  const shotExternalRef = useMemo(
-    () =>
-      buildScreenshotExternalRef({
+  const detectedBrokerHint = useMemo(() => {
+    for (const s of uploadedShots) {
+      if (s.detectedBroker && s.detectedBroker !== selectedBroker) {
+        return s.detectedBroker;
+      }
+    }
+    return null;
+  }, [uploadedShots, selectedBroker]);
+
+  // Duplicate check across staged rows scoped to selected broker
+  const stagedDuplicateSet = useMemo(() => {
+    const existingRefs = new Set<string>();
+    const existingTuples = new Set<string>();
+    for (const e of selectedBrokerEntries) {
+      if (e.external_ref) existingRefs.add(e.external_ref);
+      const tk = extractTupleKeyFromEntry(e);
+      if (tk) existingTuples.add(tk);
+    }
+
+    const dupIds = new Set<string>();
+    const batchKeys = new Set<string>();
+
+    for (const t of stagedTrades) {
+      const ref = buildScreenshotExternalRef({
         brokerName: selectedBroker,
-        symbol: shotSymbol || "NIFTY",
-        tradeDate: shotDate,
-        buyAvg: Number(shotBuyAvg) || 0,
-        sellAvg: Number(shotSellAvg) || 0,
-        qty: Number(shotQty) || 0,
-      }),
-    [selectedBroker, shotSymbol, shotDate, shotBuyAvg, shotSellAvg, shotQty],
-  );
+        symbol: t.symbol || "TRADE",
+        tradeDate: t.entry_date,
+        buyAvg: t.buyAvg,
+        sellAvg: t.sellAvg,
+        qty: t.qty,
+        grossPnl: t.grossPnl,
+      });
+      const tuple = buildCanonicalTradeTupleKey({
+        symbol: t.symbol || "TRADE",
+        tradeDate: t.entry_date,
+        buyAvg: t.buyAvg,
+        sellAvg: t.sellAvg,
+        qty: t.qty,
+        grossPnl: t.grossPnl,
+      });
 
-  const isScreenshotDuplicate = useMemo(() => {
-    const qtyNum = Math.round(Number(shotQty) || 0);
-    const buyNum = Number(shotBuyAvg) || 0;
-    const sellNum = Number(shotSellAvg) || 0;
-    const tupleKey =
-      qtyNum > 0 && shotSymbol.trim()
-        ? buildCanonicalTradeTupleKey({
-            symbol: shotSymbol,
-            tradeDate: shotDate,
-            buyAvg: buyNum,
-            sellAvg: sellNum,
-            qty: qtyNum,
-          })
-        : null;
-
-    return selectedBrokerEntries.some(
-      (e) =>
-        e.external_ref === shotExternalRef ||
-        (tupleKey !== null && extractTupleKeyFromEntry(e) === tupleKey),
-    );
-  }, [
-    selectedBrokerEntries,
-    shotExternalRef,
-    shotSymbol,
-    shotDate,
-    shotBuyAvg,
-    shotSellAvg,
-    shotQty,
-  ]);
+      if (
+        existingRefs.has(ref) ||
+        existingTuples.has(tuple) ||
+        batchKeys.has(tuple)
+      ) {
+        dupIds.add(t.localId);
+      } else {
+        batchKeys.add(tuple);
+      }
+    }
+    return dupIds;
+  }, [stagedTrades, selectedBrokerEntries, selectedBroker]);
 
   if (!isOpen) return null;
 
@@ -528,71 +562,180 @@ export function SyncGrowwModal({
     }
   };
 
-  const handleSaveScreenshotSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!shotSymbol.trim()) {
-      setErrorMsg("Please enter the Contract / Symbol.");
-      return;
-    }
-    const qtyNum = Math.round(Number(shotQty) || 0);
-    if (qtyNum <= 0) {
-      setErrorMsg("Quantity must be greater than 0.");
-      return;
-    }
-    if (isScreenshotDuplicate) {
-      setErrorMsg(
-        `Duplicate trade detected: this exact (symbol, date, buy avg, sell avg, qty) trade is already saved under ${selectedBroker}.`,
-      );
+  const updateStagedTrade = (
+    localId: string,
+    patch: Partial<StagedScreenshotTrade>,
+  ) => {
+    setStagedTrades((prev) =>
+      prev.map((row) => {
+        if (row.localId !== localId) return row;
+        const next = { ...row, ...patch };
+
+        if (patch.symbol !== undefined) {
+          const spec = detectIndexSpec(patch.symbol);
+          next.segment = spec.segment;
+          next.lotSize = spec.lotSize;
+          next.isExpiryDay = inferExpiryDay({
+            date: next.entry_date,
+            segment: next.segment,
+            text: next.symbol,
+          });
+        }
+
+        if (
+          (patch.buyAvg !== undefined ||
+            patch.sellAvg !== undefined ||
+            patch.qty !== undefined) &&
+          next.buyAvg > 0 &&
+          next.sellAvg > 0 &&
+          next.qty > 0
+        ) {
+          next.marginUsed = Number((next.buyAvg * next.qty).toFixed(2));
+          next.isMarginEstimated = false;
+          next.grossPnl = Number(
+            ((next.sellAvg - next.buyAvg) * next.qty).toFixed(2),
+          );
+        }
+
+        next.brokerage =
+          next.segment === "Equity Delivery"
+            ? 0
+            : Math.min(40, Math.abs(next.totalCharges));
+        next.govtTaxes = Number(
+          Math.max(0, Math.abs(next.totalCharges) - next.brokerage).toFixed(2),
+        );
+        next.netAfterTax = Number(
+          (next.grossPnl - Math.abs(next.totalCharges)).toFixed(2),
+        );
+        return next;
+      }),
+    );
+  };
+
+  const handleAddMissingStagedRow = () => {
+    const dateVal = shotBatchDate || activeShot?.rawText.match(/\d{4}-\d{2}-\d{2}/)?.[0] || getTodayIST();
+    const blankRow: StagedScreenshotTrade = {
+      localId: `manual-${crypto.randomUUID()}`,
+      sourceImageId: activeShot?.id ?? "manual",
+      entry_date: dateVal,
+      symbol: "NIFTY 26000 CE",
+      segment: "NIFTY F&O",
+      lotSize: 65,
+      qty: 65,
+      buyAvg: 0,
+      sellAvg: 0,
+      ltpEstimate: 0,
+      marginUsed: 0,
+      isMarginEstimated: false,
+      grossPnl: 0,
+      totalCharges: 40,
+      chargesEstimated: true,
+      brokerage: 40,
+      govtTaxes: 0,
+      netAfterTax: -40,
+      strategy: shotBatchStrategy || "",
+      mistakeTag: shotBatchMistake || "Followed Plan",
+      isExpiryDay: inferExpiryDay({
+        date: dateVal,
+        segment: "NIFTY F&O",
+        text: "NIFTY",
+      }),
+    };
+    setStagedTrades((prev) => [...prev, blankRow]);
+  };
+
+  const handleDeleteStagedRow = (localId: string) => {
+    setStagedTrades((prev) => prev.filter((r) => r.localId !== localId));
+  };
+
+  const handleApplyStagedBatch = () => {
+    setStagedTrades((prev) =>
+      prev.map((row) => ({
+        ...row,
+        entry_date: shotBatchDate || row.entry_date,
+        strategy: shotBatchStrategy || row.strategy,
+        mistakeTag: shotBatchMistake || row.mistakeTag,
+      })),
+    );
+  };
+
+  const handleClearScreenshots = () => {
+    for (const s of uploadedShots) URL.revokeObjectURL(s.previewUrl);
+    setUploadedShots([]);
+    setActiveShotId(null);
+    setStagedTrades([]);
+    setOcrProgress(0);
+    setOcrStatus("");
+    setErrorMsg("");
+  };
+
+  const handleSaveAllStagedTrades = async () => {
+    const readyTrades = stagedTrades.filter(
+      (t) => !stagedDuplicateSet.has(t.localId) && t.symbol.trim(),
+    );
+    if (readyTrades.length === 0) {
+      setErrorMsg("No non-duplicate trade rows to save.");
       return;
     }
 
-    const buyNum = Number(shotBuyAvg) || 0;
-    const sellNum = Number(shotSellAvg) || 0;
-    const totalChargesNum = Math.abs(Number(shotTotalCharges) || 0);
-    const resolvedStrategy =
-      shotStrategySelect === CUSTOM_STRATEGY_VALUE
-        ? shotCustomStrategy.trim()
-        : shotStrategySelect.trim();
     const brokerTag = `${selectedBroker.toLowerCase().replace(/\s+/g, "-")}-screenshot-ocr`;
+    const rowsToSave: ParsedImportRow[] = readyTrades.map((t) => {
+      const ref = buildScreenshotExternalRef({
+        brokerName: selectedBroker,
+        symbol: t.symbol.trim(),
+        tradeDate: t.entry_date,
+        buyAvg: t.buyAvg,
+        sellAvg: t.sellAvg,
+        qty: t.qty,
+        grossPnl: t.grossPnl,
+      });
+
+      const priceSuffix =
+        t.buyAvg > 0 && t.sellAvg > 0
+          ? ` · Buy ₹${t.buyAvg.toFixed(2)} → Sell ₹${t.sellAvg.toFixed(2)}`
+          : "";
+
+      return {
+        entry_date: t.entry_date,
+        broker_name: selectedBroker,
+        entry_type: "TRADE",
+        segment: t.segment,
+        symbol: t.symbol.trim(),
+        buy_avg: t.buyAvg,
+        sell_avg: t.sellAvg,
+        quantity: t.qty,
+        gross_amount: Number(t.grossPnl.toFixed(2)),
+        charges: Number(Math.abs(t.totalCharges).toFixed(2)),
+        net_amount: Number(t.netAfterTax.toFixed(2)),
+        margin_used: Number(Math.max(0, t.marginUsed).toFixed(2)),
+        strategy: t.strategy.trim(),
+        mistake_tag: t.mistakeTag.trim(),
+        is_expiry_day: t.isExpiryDay,
+        tax_breakdown: buildTaxBreakdownFromStagedTrade(t),
+        notes: `${t.symbol.trim()} (Qty: ${t.qty}${priceSuffix})`,
+        tags: [brokerTag],
+        external_ref: ref,
+        isDuplicate: false,
+      };
+    });
 
     setBusy(true);
     setErrorMsg("");
     try {
-      await onSaveScreenshotTrade({
-        broker_id: selectedBrokerId,
-        entry_date: shotDate,
-        entry_type: "TRADE",
-        segment: shotIndexSpec.segment,
-        gross_amount: shotMetrics.grossPnl,
-        charges: totalChargesNum,
-        margin_used: shotMetrics.marginUsed,
-        strategy: resolvedStrategy || null,
-        mistake_tag: shotMistakeTag.trim() || null,
-        is_expiry_day: shotExpiryDay,
-        tax_breakdown: {
-          brokerage: shotMetrics.brokerage,
-          govt_taxes: shotMetrics.govtTaxes,
-          buy_avg: buyNum,
-          sell_avg: sellNum,
-          qty: qtyNum,
-          lot_size: shotMetrics.lotSize,
-          stt: 0,
-          exchangeTxn: 0,
-          sebi: 0,
-          stampDuty: 0,
-          gst: 0,
-          govtTaxesTotal: shotMetrics.govtTaxes,
-          total: totalChargesNum,
-        },
-        notes: `${shotSymbol.trim()} (Qty: ${qtyNum} · Buy ₹${buyNum.toFixed(2)} → Sell ₹${sellNum.toFixed(2)})`,
-        tags: [brokerTag],
-        external_ref: shotExternalRef,
-      });
+      await onBulkImport(rowsToSave);
+      if (
+        applyExtractedBalance &&
+        detectedBalanceCandidate !== null &&
+        onSyncBrokerBalance
+      ) {
+        await onSyncBrokerBalance(selectedBroker, detectedBalanceCandidate);
+      }
+      handleClearScreenshots();
       onClose();
     } catch (err) {
-      console.error("Save screenshot trade error:", err);
+      console.error("Save screenshot trades error:", err);
       setErrorMsg(
-        formatSupabaseError(err, "Failed to save screenshot trade to desk."),
+        formatSupabaseError(err, "Failed to save screenshot trades to desk."),
       );
     } finally {
       setBusy(false);
@@ -618,8 +761,12 @@ export function SyncGrowwModal({
     (Number(todayPnl) || 0) - Math.abs(Number(charges) || 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm dark:bg-black/75">
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm dark:bg-black/75 sm:p-4">
+      <div
+        className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14] ${
+          tab === "SCREENSHOT" ? "max-w-6xl" : "max-w-4xl"
+        }`}
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-[#1A1F29]">
           <div className="flex items-center gap-2.5">
@@ -1017,11 +1164,11 @@ export function SyncGrowwModal({
             </>
           )}
 
-          {/* TAB 2: UPLOAD SCREENSHOT (FREE CLIENT-SIDE OCR) */}
+          {/* TAB 2: UNIVERSAL MULTI-IMAGE SCREENSHOT OCR + EDITABLE STAGING TABLE */}
           {tab === "SCREENSHOT" && (
             <div className="space-y-4">
-              {/* Dropzone + Thumbnail + Paste Zone */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+              {/* Top Dropzone + Multi-Thumbnail Strip */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <label
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1031,72 +1178,144 @@ export function SyncGrowwModal({
                   onDrop={(e) => {
                     e.preventDefault();
                     setDragActive(false);
-                    const file = e.dataTransfer.files?.[0];
-                    if (file && file.type.startsWith("image/")) {
-                      processScreenshotImage(file);
-                    }
+                    const dropped = Array.from(e.dataTransfer.files ?? []);
+                    if (dropped.length > 0) processScreenshotFiles(dropped);
                   }}
-                  className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center transition md:col-span-7 ${
+                  className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 text-center transition lg:col-span-6 ${
                     dragActive
                       ? "border-emerald-500 bg-emerald-50/70 dark:border-[#00D09C] dark:bg-[#00D09C]/10"
                       : "border-slate-300 bg-slate-50 hover:border-emerald-500 dark:border-[#242B3A] dark:bg-[#10131A] dark:hover:border-[#00D09C]/50"
                   }`}
                 >
-                  <ImageIcon className="h-8 w-8 text-emerald-600 dark:text-[#00D09C]" />
-                  <p className="mt-2 text-xs font-semibold text-slate-900 dark:text-white">
-                    Drop {selectedBroker} P&amp;L Screenshot, Browse, or Press{" "}
+                  <ImageIcon className="h-7 w-7 text-emerald-600 dark:text-[#00D09C]" />
+                  <p className="mt-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    Drop 1 or Multiple Screenshots (Dark/Light), Browse, or{" "}
                     <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-num text-[10px] dark:border-slate-700 dark:bg-slate-900">
                       Ctrl + V
                     </kbd>
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Recognizes Groww, Zerodha (Kite/Console), Upstox &amp; Angel One · 100% Free Client-Side OCR
+                    Universal Spatial OCR for Groww, Zerodha, Upstox &amp; Angel One (P&amp;L, Positions &amp; Orders)
                   </p>
                   <input
                     type="file"
+                    multiple
                     accept="image/png,image/jpeg,image/webp"
                     className="hidden"
                     onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) processScreenshotImage(file);
+                      const list = Array.from(e.target.files ?? []);
+                      if (list.length > 0) processScreenshotFiles(list);
+                      e.target.value = "";
                     }}
                   />
-                  <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm dark:border-[#252C3B] dark:bg-[#161B24] dark:text-slate-200 dark:shadow-none">
+                  <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm dark:border-[#252C3B] dark:bg-[#161B24] dark:text-slate-200 dark:shadow-none">
                     <Upload className="h-3.5 w-3.5" />
-                    {ocrBusy ? "Extracting..." : `Select ${selectedBroker} Screenshot`}
+                    {ocrBusy ? "Scanning..." : "Select Screenshot(s)"}
                   </span>
                 </label>
 
-                {/* Thumbnail Preview & Progress */}
-                <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A] md:col-span-5">
-                  {shotPreviewUrl ? (
+                {/* Preview Strip & Progress */}
+                <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A] lg:col-span-6">
+                  {uploadedShots.length > 0 && activeShot ? (
                     <div className="space-y-2">
-                      <img
-                        src={shotPreviewUrl}
-                        alt={`Uploaded ${selectedBroker} P&L screenshot preview`}
-                        className="max-h-36 w-full rounded-lg border border-slate-200 bg-black/5 object-contain dark:border-[#222835] dark:bg-black/40"
-                      />
-                      {ocrRawText && (
+                      <div className="flex items-start gap-3">
                         <button
                           type="button"
-                          onClick={() => setShowRawOcr((v) => !v)}
-                          className="text-[10px] font-medium text-slate-500 underline-offset-2 hover:underline dark:text-slate-400"
+                          onClick={() => setZoomShotUrl(activeShot.previewUrl)}
+                          className="group relative shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-black/5 dark:border-[#222835] dark:bg-black/40"
+                          title="Click to zoom screenshot"
                         >
-                          {showRawOcr ? "Hide Raw OCR Text" : "View Raw OCR Text"}
+                          <img
+                            src={activeShot.previewUrl}
+                            alt={activeShot.fileName}
+                            className="h-24 w-36 object-cover"
+                          />
+                          <span className="absolute bottom-1 right-1 rounded bg-black/70 p-1 text-white opacity-85 group-hover:opacity-100">
+                            <ZoomIn className="h-3 w-3" />
+                          </span>
                         </button>
+
+                        <div className="min-w-0 flex-1 space-y-1 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                              {activeShot.fileName}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleClearScreenshots}
+                              className="text-[10px] font-medium text-red-600 hover:underline dark:text-red-400"
+                            >
+                              Clear All
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1">
+                            {activeShot.isDarkThemeDetected && (
+                              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-[#1B202C] dark:text-slate-300">
+                                Dark Mode Auto-Inverted
+                              </span>
+                            )}
+                            {activeShot.verifiedVsScreenTotal && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-[#00D09C]/15 dark:text-[#00D09C]">
+                                Verified vs Screen Total
+                              </span>
+                            )}
+                          </div>
+
+                          {activeShot.verificationMessage && (
+                            <p
+                              className={`text-[10px] ${
+                                activeShot.verifiedVsScreenTotal
+                                  ? "text-emerald-700 dark:text-[#00D09C]"
+                                  : "text-amber-700 dark:text-amber-300"
+                              }`}
+                            >
+                              {activeShot.verificationMessage}
+                            </p>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setShowRawOcr((v) => !v)}
+                            className="text-[10px] font-medium text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
+                          >
+                            {showRawOcr
+                              ? "Hide Raw OCR Text"
+                              : "Inspect Raw OCR Text"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {uploadedShots.length > 1 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto pt-1">
+                          {uploadedShots.map((shot, idx) => (
+                            <button
+                              key={shot.id}
+                              type="button"
+                              onClick={() => setActiveShotId(shot.id)}
+                              className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                                shot.id === activeShot.id
+                                  ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C] dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
+                                  : "border-slate-200 bg-white text-slate-600 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-400"
+                              }`}
+                            >
+                              Image #{idx + 1}
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
                   ) : (
-                    <div className="flex flex-1 flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
+                    <div className="flex flex-1 flex-col items-center justify-center py-5 text-center text-xs text-slate-400">
                       <Camera className="mb-1.5 h-6 w-6 opacity-50" />
-                      <span>{selectedBroker} screenshot preview appears here</span>
+                      <span>Click-to-zoom screenshot strip appears here</span>
                     </div>
                   )}
 
                   {(ocrBusy || ocrProgress > 0) && (
                     <div className="mt-2 space-y-1">
                       <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1 capitalize">
+                        <span className="inline-flex items-center gap-1">
                           {ocrBusy && (
                             <Loader2 className="h-3 w-3 animate-spin text-emerald-600 dark:text-[#00D09C]" />
                           )}
@@ -1115,289 +1334,438 @@ export function SyncGrowwModal({
                 </div>
               </div>
 
-              {showRawOcr && ocrRawText && (
-                <pre className="max-h-28 overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-3 font-num text-[10px] text-slate-600 dark:border-[#1C212C] dark:bg-[#10131A] dark:text-slate-400">
-                  {ocrRawText}
-                </pre>
+              {/* Optional Auto-Detected Broker Switch Hint & Balance Update */}
+              {(detectedBrokerHint || detectedBalanceCandidate !== null) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3.5 py-2 text-xs dark:border-indigo-500/30 dark:bg-indigo-500/10">
+                  {detectedBrokerHint && (
+                    <div className="flex items-center gap-2 text-indigo-800 dark:text-indigo-200">
+                      <span>
+                        Detected <strong>{detectedBrokerHint}</strong> in screenshot.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectBroker(detectedBrokerHint)}
+                        className="rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                      >
+                        Switch to {detectedBrokerHint}
+                      </button>
+                    </div>
+                  )}
+                  {detectedBalanceCandidate !== null && (
+                    <label className="flex cursor-pointer items-center gap-2 text-indigo-900 dark:text-indigo-200">
+                      <input
+                        type="checkbox"
+                        checked={applyExtractedBalance}
+                        onChange={(e) =>
+                          setApplyExtractedBalance(e.target.checked)
+                        }
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600"
+                      />
+                      <span className="font-num text-[11px]">
+                        Update {selectedBroker} balance to{" "}
+                        <strong>{formatINR(detectedBalanceCandidate)}</strong>
+                      </span>
+                    </label>
+                  )}
+                </div>
               )}
 
-              {/* Editable Verification Card */}
-              {(shotParsedReady || shotSymbol) && (
-                <form
-                  onSubmit={handleSaveScreenshotSubmit}
-                  className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#1C212C] dark:bg-[#10131A]"
+              {/* Collapsible Raw OCR & Reconstructed Rows Inspector */}
+              {showRawOcr && activeShot && (
+                <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A] md:grid-cols-2">
+                  <div>
+                    <p className="mb-1 text-[10px] font-semibold uppercase text-slate-500">
+                      Spatial Reconstructed Rows
+                    </p>
+                    <pre className="max-h-32 overflow-auto rounded-lg bg-white p-2 font-num text-[10px] text-slate-700 dark:bg-[#090B0F] dark:text-slate-300">
+                      {activeShot.reconstructedLines.join("\n") || "(empty)"}
+                    </pre>
+                  </div>
+                  <div>
+                    <p className="mb-1 text-[10px] font-semibold uppercase text-slate-500">
+                      Raw OCR Text
+                    </p>
+                    <pre className="max-h-32 overflow-auto rounded-lg bg-white p-2 font-num text-[10px] text-slate-600 dark:bg-[#090B0F] dark:text-slate-400">
+                      {activeShot.rawText || "(empty)"}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {/* Apply Batch & Add Missing Row Quick Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Apply to All Rows:
+                  </span>
+                  <input
+                    type="date"
+                    value={shotBatchDate}
+                    onChange={(e) => setShotBatchDate(e.target.value)}
+                    title="Override date for all staged rows"
+                    className="font-num rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                  />
+                  <select
+                    value={shotBatchStrategy}
+                    onChange={(e) => setShotBatchStrategy(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                  >
+                    <option value="">Strategy...</option>
+                    {STRATEGY_PRESETS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={shotBatchMistake}
+                    onChange={(e) => setShotBatchMistake(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                  >
+                    <option value="">Mistake Tag...</option>
+                    {MISTAKE_TAGS.map((mt) => (
+                      <option key={mt} value={mt}>
+                        {mt}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleApplyStagedBatch}
+                    disabled={stagedTrades.length === 0}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
+                  >
+                    Apply All
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAddMissingStagedRow}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 dark:border-[#1A1F29]">
-                    <div>
-                      <h3 className="font-display text-xs font-semibold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                        Verify Extracted {selectedBroker} Trade Details
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Review or adjust any OCR field before saving under{" "}
-                        <strong className="text-slate-700 dark:text-slate-300">
-                          {selectedBroker}
-                        </strong>{" "}
-                        ({workspaceMode === "REAL" ? "My Real Desk" : "Demo Preview"})
-                      </p>
-                    </div>
-                    <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-num text-[10px] font-semibold text-emerald-700 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
-                      1 Lot = {shotIndexSpec.lotSize} ({shotIndexSpec.indexLabel}) ·{" "}
-                      {shotMetrics.lotsTraded} Lot{shotMetrics.lotsTraded === 1 ? "" : "s"}
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Missing Row
+                </button>
+              </div>
+
+              {/* Editable Staging Table */}
+              {stagedTrades.length > 0 && (
+                <div className="space-y-3">
+                  <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 dark:border-[#1C212C]">
+                    <table className="w-full min-w-[1180px] text-left text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-[#10131A]">
+                        <tr>
+                          <th className="px-2.5 py-2">Date</th>
+                          <th className="px-2.5 py-2">Symbol</th>
+                          <th className="px-2.5 py-2">Segment</th>
+                          <th className="px-2.5 py-2">Qty</th>
+                          <th className="px-2.5 py-2">Buy Avg</th>
+                          <th className="px-2.5 py-2">Sell Avg</th>
+                          <th className="px-2.5 py-2">Margin (₹)</th>
+                          <th className="px-2.5 py-2">Gross P&amp;L</th>
+                          <th className="px-2.5 py-2">Charges</th>
+                          <th className="px-2.5 py-2 text-right">Net After Tax</th>
+                          <th className="px-2.5 py-2">Strategy</th>
+                          <th className="px-2.5 py-2">Mistake Tag</th>
+                          <th className="px-2 py-2 text-center">Exp</th>
+                          <th className="px-2 py-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-[#171B24]">
+                        {stagedTrades.map((row) => {
+                          const isDup = stagedDuplicateSet.has(row.localId);
+                          return (
+                            <tr
+                              key={row.localId}
+                              className={isDup ? "opacity-50" : ""}
+                            >
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="date"
+                                  value={row.entry_date}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      entry_date: e.target.value,
+                                    })
+                                  }
+                                  className="font-num w-28 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="text"
+                                  value={row.symbol}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      symbol: e.target.value,
+                                    })
+                                  }
+                                  className="w-40 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                                {row.autoCorrectedNote && (
+                                  <div className="text-[9px] text-emerald-600 dark:text-[#00D09C]">
+                                    {row.autoCorrectedNote}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <select
+                                  value={row.segment}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      segment: e.target.value as SegmentType,
+                                    })
+                                  }
+                                  className="w-28 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                >
+                                  {SEGMENTS.map((seg) => (
+                                    <option key={seg} value={seg}>
+                                      {seg}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={row.qty}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      qty: Math.max(1, Number(e.target.value) || 1),
+                                    })
+                                  }
+                                  className="font-num w-16 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={row.buyAvg || ""}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      buyAvg: Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  className="font-num w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={row.sellAvg || ""}
+                                  placeholder="—"
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      sellAvg: Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  className="font-num w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  step="1"
+                                  min="0"
+                                  value={row.marginUsed || ""}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      marginUsed: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0,
+                                      ),
+                                      isMarginEstimated: false,
+                                    })
+                                  }
+                                  title={
+                                    row.isMarginEstimated
+                                      ? "Estimated from LTP/P&L — editable"
+                                      : "Buy Avg × Qty"
+                                  }
+                                  className="font-num w-24 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={row.grossPnl}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      grossPnl: Number(e.target.value) || 0,
+                                    })
+                                  }
+                                  className={`font-num w-24 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] font-semibold dark:border-[#222835] dark:bg-[#090B0F] ${
+                                    row.grossPnl >= 0
+                                      ? "text-emerald-600 dark:text-[#00D09C]"
+                                      : "text-red-600 dark:text-red-400"
+                                  }`}
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={row.totalCharges}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      totalCharges: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0,
+                                      ),
+                                      chargesEstimated: false,
+                                    })
+                                  }
+                                  title={
+                                    row.chargesEstimated
+                                      ? "Auto-estimated Brokerage + Govt Taxes"
+                                      : "Extracted Charges"
+                                  }
+                                  className="font-num w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-amber-700 dark:border-[#222835] dark:bg-[#090B0F] dark:text-amber-300"
+                                />
+                              </td>
+                              <td
+                                className={`font-num whitespace-nowrap px-2.5 py-1.5 text-right font-bold ${
+                                  row.netAfterTax >= 0
+                                    ? "text-emerald-600 dark:text-[#00D09C]"
+                                    : "text-red-600 dark:text-red-400"
+                                }`}
+                              >
+                                {formatINR(row.netAfterTax, { showSign: true })}
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="text"
+                                  list="ocr-strategy-presets"
+                                  value={row.strategy}
+                                  placeholder="Strategy..."
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      strategy: e.target.value,
+                                    })
+                                  }
+                                  className="w-28 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <select
+                                  value={row.mistakeTag}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      mistakeTag: e.target.value,
+                                    })
+                                  }
+                                  className="w-28 rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                >
+                                  <option value="">Untagged</option>
+                                  {MISTAKE_TAGS.map((mt) => (
+                                    <option key={mt} value={mt}>
+                                      {mt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="px-2 py-1.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={row.isExpiryDay}
+                                  onChange={(e) =>
+                                    updateStagedTrade(row.localId, {
+                                      isExpiryDay: e.target.checked,
+                                    })
+                                  }
+                                  className="h-3.5 w-3.5 rounded border-slate-300 text-amber-500"
+                                />
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  {isDup && (
+                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                                      Dup
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleDeleteStagedRow(row.localId)
+                                    }
+                                    title="Remove row"
+                                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/15 dark:hover:text-red-400"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    <datalist id="ocr-strategy-presets">
+                      {STRATEGY_PRESETS.map((st) => (
+                        <option key={st} value={st} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-num text-xs text-slate-500">
+                      {stagedTrades.length - stagedDuplicateSet.size} ready ·{" "}
+                      {stagedDuplicateSet.size} duplicate(s) skipped · Total Net:{" "}
+                      <strong className="text-slate-900 dark:text-white">
+                        {formatINR(
+                          stagedTrades
+                            .filter((t) => !stagedDuplicateSet.has(t.localId))
+                            .reduce((s, t) => s + t.netAfterTax, 0),
+                          { showSign: true },
+                        )}
+                      </strong>
                     </span>
-                  </div>
 
-                  {shotMetrics.pnlMismatchWarning && (
-                    <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                      <span>{shotMetrics.pnlMismatchWarning}</span>
-                    </div>
-                  )}
-
-                  {isScreenshotDuplicate && (
-                    <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        Duplicate detected: this exact (symbol, date, buy avg, sell avg, qty) trade already exists under {selectedBroker}.
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Contract / Symbol
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={shotSymbol}
-                        onChange={(e) => setShotSymbol(e.target.value)}
-                        placeholder="NIFTY 15 DEC 26 26000 Call"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Trade Date
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={shotDate}
-                        onChange={(e) => setShotDate(e.target.value)}
-                        className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Buy Avg (₹)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        required
-                        value={shotBuyAvg}
-                        onChange={(e) => setShotBuyAvg(e.target.value)}
-                        placeholder="81.10"
-                        className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Sell Avg (₹)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        required
-                        value={shotSellAvg}
-                        onChange={(e) => setShotSellAvg(e.target.value)}
-                        placeholder="85.70"
-                        className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Qty (Lot = {shotIndexSpec.lotSize})
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        step="1"
-                        required
-                        value={shotQty}
-                        onChange={(e) => setShotQty(e.target.value)}
-                        className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Total Charges (₹)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={shotTotalCharges}
-                        onChange={(e) => setShotTotalCharges(e.target.value)}
-                        placeholder="59.76"
-                        className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Strategy
-                      </label>
-                      <select
-                        value={shotStrategySelect}
-                        onChange={(e) => setShotStrategySelect(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      >
-                        {SCREENSHOT_STRATEGY_OPTIONS.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                        <option value={CUSTOM_STRATEGY_VALUE}>
-                          + Custom Strategy...
-                        </option>
-                      </select>
-                    </div>
-
-                    {shotStrategySelect === CUSTOM_STRATEGY_VALUE && (
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                          Custom Strategy Name
-                        </label>
-                        <input
-                          type="text"
-                          value={shotCustomStrategy}
-                          onChange={(e) => setShotCustomStrategy(e.target.value)}
-                          placeholder="Enter strategy..."
-                          className="w-full rounded-lg border border-emerald-400 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none dark:border-[#00D09C]/50 dark:bg-[#090B0F] dark:text-white"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                        Mistake / Execution Tag
-                      </label>
-                      <select
-                        value={shotMistakeTag}
-                        onChange={(e) => setShotMistakeTag(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
-                      >
-                        <option value="">Untagged</option>
-                        {MISTAKE_TAGS.map((mt) => (
-                          <option key={mt} value={mt}>
-                            {mt}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="flex items-end">
-                      <label className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-[#222835] dark:bg-[#090B0F]">
-                        <span className="font-medium text-slate-700 dark:text-slate-200">
-                          Expiry Day Trade
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={shotExpiryDay}
-                          onChange={(e) => setShotExpiryDay(e.target.checked)}
-                          className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500 dark:border-slate-600 dark:bg-[#0B0E14]"
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Live Auto-Recalculating Breakdown Box */}
-                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-emerald-200 bg-white p-3.5 dark:border-[#00D09C]/30 dark:bg-[#0B0E14] sm:grid-cols-5">
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                        Margin Used
-                      </p>
-                      <p className="font-num mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
-                        {formatINR(shotMetrics.marginUsed)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                        Gross P&amp;L
-                      </p>
-                      <p
-                        className={`font-num mt-0.5 text-xs font-semibold ${
-                          shotMetrics.grossPnl >= 0
-                            ? "text-emerald-600 dark:text-[#00D09C]"
-                            : "text-red-600 dark:text-red-400"
-                        }`}
-                      >
-                        {formatINR(shotMetrics.grossPnl, { showSign: true })}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                        Brokerage (₹20+₹20)
-                      </p>
-                      <p className="font-num mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                        -{formatINR(shotMetrics.brokerage)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                        Govt Taxes &amp; Fees
-                      </p>
-                      <p className="font-num mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                        -{formatINR(shotMetrics.govtTaxes)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                        Net Won After Taxes
-                      </p>
-                      <p
-                        className={`font-num mt-0.5 text-xs font-bold ${
-                          shotMetrics.netWonAfterTaxes >= 0
-                            ? "text-emerald-600 dark:text-[#00D09C]"
-                            : "text-red-600 dark:text-red-400"
-                        }`}
-                      >
-                        {formatINR(shotMetrics.netWonAfterTaxes, {
-                          showSign: true,
-                        })}{" "}
-                        <span className="text-[10px] font-medium">
-                          ({formatPct(shotMetrics.tradeRoiPct)} ROI)
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
                     <button
-                      type="submit"
-                      disabled={busy || isScreenshotDuplicate}
+                      type="button"
+                      disabled={
+                        busy ||
+                        stagedTrades.length - stagedDuplicateSet.size === 0
+                      }
+                      onClick={handleSaveAllStagedTrades}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       {busy
                         ? "Saving..."
-                        : `Save ${selectedBroker} Trade to ${
+                        : `Save All ${
+                            stagedTrades.length - stagedDuplicateSet.size
+                          } Trade(s) to ${
                             workspaceMode === "REAL"
                               ? "My Real Desk"
                               : "Demo Preview"
                           }`}
                     </button>
                   </div>
-                </form>
+                </div>
+              )}
+
+              {/* Click-to-Zoom Lightbox for Uploaded Screenshot */}
+              {zoomShotUrl && (
+                <div
+                  className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4"
+                  onClick={() => setZoomShotUrl(null)}
+                >
+                  <img
+                    src={zoomShotUrl}
+                    alt="Zoomed trading screenshot"
+                    className="max-h-[90vh] max-w-[95vw] rounded-xl object-contain shadow-2xl"
+                  />
+                </div>
               )}
             </div>
           )}

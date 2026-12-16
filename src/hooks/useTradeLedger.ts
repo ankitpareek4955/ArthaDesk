@@ -787,19 +787,18 @@ export function useTradeLedger() {
           ) {
             return false;
           }
-          if (r.quantity && r.quantity > 0) {
-            const tk = `${targetBrokerId}|${buildCanonicalTradeTupleKey({
-              symbol: r.symbol ?? r.notes ?? r.segment,
-              tradeDate: r.entry_date,
-              buyAvg: r.buy_avg ?? 0,
-              sellAvg: r.sell_avg ?? 0,
-              qty: r.quantity,
-            })}`;
-            if (existingDemoTuples.has(tk)) return false;
-            existingDemoTuples.add(tk);
-          }
-          if (r.external_ref) existingDemoRefs.add(`${targetBrokerId}|${r.external_ref}`);
-          return true;
+        const tupleKey = `${targetBrokerId}|${buildCanonicalTradeTupleKey({
+          symbol: r.symbol ?? r.notes ?? r.segment,
+          tradeDate: r.entry_date,
+          buyAvg: r.buy_avg ?? 0,
+          sellAvg: r.sell_avg ?? 0,
+          qty: r.quantity ?? 0,
+          grossPnl: r.gross_amount,
+        })}`;
+        if (existingDemoTuples.has(tupleKey)) return false;
+        existingDemoTuples.add(tupleKey);
+        if (r.external_ref) existingDemoRefs.add(`${targetBrokerId}|${r.external_ref}`);
+        return true;
         });
 
         if (dedupedDemoRows.length === 0) {
@@ -859,7 +858,9 @@ export function useTradeLedger() {
 
       const { data: existingRefRows, error: refErr } = await supabase
         .from("ledger_entries")
-        .select("broker_id, external_ref, entry_date, segment, notes, tax_breakdown")
+        .select(
+          "broker_id, external_ref, entry_date, entry_type, segment, gross_amount, notes, tax_breakdown",
+        )
         .eq("user_id", activeUserId);
 
       if (refErr) {
@@ -886,24 +887,22 @@ export function useTradeLedger() {
         if (refKey && (existingRefSet.has(refKey) || batchRefSet.has(refKey))) {
           return false;
         }
-        const tupleKey =
-          r.quantity && r.quantity > 0
-            ? `${targetBrokerId}|${buildCanonicalTradeTupleKey({
-                symbol: r.symbol ?? r.notes ?? r.segment,
-                tradeDate: r.entry_date,
-                buyAvg: r.buy_avg ?? 0,
-                sellAvg: r.sell_avg ?? 0,
-                qty: r.quantity,
-              })}`
-            : null;
+        const tupleKey = `${targetBrokerId}|${buildCanonicalTradeTupleKey({
+          symbol: r.symbol ?? r.notes ?? r.segment,
+          tradeDate: r.entry_date,
+          buyAvg: r.buy_avg ?? 0,
+          sellAvg: r.sell_avg ?? 0,
+          qty: r.quantity ?? 0,
+          grossPnl: r.gross_amount,
+        })}`;
         if (
-          tupleKey &&
-          (existingTupleSet.has(tupleKey) || batchTupleSet.has(tupleKey))
+          existingTupleSet.has(tupleKey) ||
+          batchTupleSet.has(tupleKey)
         ) {
           return false;
         }
         if (refKey) batchRefSet.add(refKey);
-        if (tupleKey) batchTupleSet.add(tupleKey);
+        batchTupleSet.add(tupleKey);
         return true;
       });
 
@@ -1161,6 +1160,60 @@ export function useTradeLedger() {
     ],
   );
 
+  const syncBrokerBalance = useCallback(
+    async (brokerName: BrokerName, targetTotalBalance: number) => {
+      const targetBroker = brokers.find((b) => b.broker_name === brokerName);
+      if (!targetBroker) return;
+
+      const brokerEntries = entries.filter(
+        (e) => e.broker_id === targetBroker.id,
+      );
+      let deposits = 0;
+      let withdrawals = 0;
+      let netPnl = 0;
+      for (const e of brokerEntries) {
+        if (e.entry_type === "DEPOSIT") deposits += Math.abs(e.net_amount);
+        else if (e.entry_type === "WITHDRAWAL")
+          withdrawals += Math.abs(e.net_amount);
+        else if (e.entry_type === "TRADE") netPnl += e.net_amount;
+      }
+
+      const nextInitialCapital = Number(
+        Math.max(
+          0,
+          targetTotalBalance - (deposits - withdrawals) - netPnl,
+        ).toFixed(2),
+      );
+
+      if (workspaceMode === "DEMO" || !supabase || !user) {
+        setDemoBrokers((prev) =>
+          prev.map((b) =>
+            b.id === targetBroker.id
+              ? { ...b, initial_capital: nextInitialCapital }
+              : b,
+          ),
+        );
+        return;
+      }
+
+      const { error } = await supabase
+        .from("broker_accounts")
+        .update({ initial_capital: nextInitialCapital })
+        .eq("id", targetBroker.id)
+        .eq("user_id", user.id);
+      if (error) throw error;
+
+      setRealBrokers((prev) =>
+        prev.map((b) =>
+          b.id === targetBroker.id
+            ? { ...b, initial_capital: nextInitialCapital }
+            : b,
+        ),
+      );
+    },
+    [brokers, entries, workspaceMode, user],
+  );
+
   const restoreBackupJSON = useCallback(
     async (rawJson: string, mode: "merge" | "replace") => {
       const parsed = JSON.parse(rawJson) as {
@@ -1301,6 +1354,7 @@ export function useTradeLedger() {
     toggleHoliday,
     bulkImportEntries,
     updateBrokerMargin,
+    syncBrokerBalance,
     saveBrokerSnapshot,
     saveGrowwSnapshot: saveBrokerSnapshot,
     restoreBackupJSON,
