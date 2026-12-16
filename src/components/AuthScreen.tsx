@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
+  Check,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -11,14 +12,58 @@ import {
   ShieldCheck,
   Sun,
   TrendingUp,
+  User as UserIcon,
+  X,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
+import type { BrokerName } from "../types/trading";
 
 const AUTH_TIMEOUT_MS = 15000;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const BROKER_CHOICES: {
+  name: BrokerName;
+  dotColor: string;
+  activeBorder: string;
+  activeBg: string;
+  activeText: string;
+}[] = [
+  {
+    name: "Groww",
+    dotColor: "#00D09C",
+    activeBorder: "border-emerald-500/70 dark:border-[#00D09C]/70",
+    activeBg: "bg-emerald-50 dark:bg-[#00D09C]/12",
+    activeText: "text-emerald-800 dark:text-[#6EE7C8]",
+  },
+  {
+    name: "Upstox",
+    dotColor: "#8B5CF6",
+    activeBorder: "border-purple-500/70 dark:border-purple-400/70",
+    activeBg: "bg-purple-50 dark:bg-purple-500/12",
+    activeText: "text-purple-800 dark:text-purple-200",
+  },
+  {
+    name: "Angel One",
+    dotColor: "#F97316",
+    activeBorder: "border-orange-500/70 dark:border-orange-400/70",
+    activeBg: "bg-orange-50 dark:bg-orange-500/12",
+    activeText: "text-orange-800 dark:text-orange-200",
+  },
+  {
+    name: "Zerodha",
+    dotColor: "#387ED1",
+    activeBorder: "border-sky-500/70 dark:border-[#387ED1]/80",
+    activeBg: "bg-sky-50 dark:bg-[#387ED1]/15",
+    activeText: "text-sky-800 dark:text-sky-200",
+  },
+];
 
 function getSubpathRedirectUrl(): string {
-  return new URL(import.meta.env.BASE_URL || "/", window.location.origin).toString();
+  return new URL(
+    import.meta.env.BASE_URL || "/",
+    window.location.origin,
+  ).toString();
 }
 
 function withAuthTimeout<T>(
@@ -84,13 +129,15 @@ function readOAuthUrlError(): string | null {
   return normalizedDesc || `Authentication failed (${codeOrError}).`;
 }
 
+export type AuthMode = "signin" | "signup" | "forgot" | "recovery";
+
 interface AuthScreenProps {
   onEnterDemo: () => void;
   onBackToLanding?: () => void;
   hasActiveDemoSession?: boolean;
+  initialMode?: AuthMode;
+  onPasswordResetComplete?: () => void;
 }
-
-type AuthMode = "signin" | "signup" | "forgot";
 
 const PREVIEW_DAYS = [
   { d: "01", pnl: "+8.2k", pos: true },
@@ -111,15 +158,29 @@ export function AuthScreen({
   onEnterDemo,
   onBackToLanding,
   hasActiveDemoSession = false,
+  initialMode = "signin",
+  onPasswordResetComplete,
 }: AuthScreenProps) {
   const { isDark, toggleTheme } = useTheme();
-  const [mode, setMode] = useState<AuthMode>("signin");
+  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const [selectedPrimaryBroker, setSelectedPrimaryBroker] =
+    useState<BrokerName>("Groww");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (initialMode === "recovery") {
+      setMode("recovery");
+    }
+  }, [initialMode]);
 
   useEffect(() => {
     const oauthErr = readOAuthUrlError();
@@ -129,6 +190,41 @@ export function AuthScreen({
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
+
+  const trimmedEmail = email.trim();
+  const hasTypedEmail = trimmedEmail.length > 0;
+  const isEmailValid = EMAIL_REGEX.test(trimmedEmail);
+
+  const passwordChecks = useMemo(() => {
+    const hasMinLen = password.length >= 8;
+    const hasUpper = /[A-Z]/.test(password);
+    const hasNumber = /[0-9]/.test(password);
+    const passed = [hasMinLen, hasUpper, hasNumber].filter(Boolean).length;
+    const strength: "Weak" | "Fair" | "Strong" =
+      passed <= 1 ? "Weak" : passed === 2 ? "Fair" : "Strong";
+    return {
+      hasMinLen,
+      hasUpper,
+      hasNumber,
+      passed,
+      strength,
+      allValid: hasMinLen && hasUpper && hasNumber,
+    };
+  }, [password]);
+
+  const hasTypedConfirm = confirmPassword.length > 0;
+  const passwordsMatch =
+    password.length > 0 && confirmPassword === password;
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setError("");
+    setNotice("");
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,6 +236,41 @@ export function AuthScreen({
       return;
     }
 
+    if (mode !== "recovery" && !isEmailValid) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    if (mode === "signup") {
+      if (!firstName.trim() || !lastName.trim()) {
+        setError("Please enter both your First Name and Last Name.");
+        return;
+      }
+      if (!passwordChecks.allValid) {
+        setError(
+          "Password must be at least 8 characters and include 1 uppercase letter and 1 number.",
+        );
+        return;
+      }
+      if (!passwordsMatch) {
+        setError("Passwords do not match. Please verify both fields.");
+        return;
+      }
+    }
+
+    if (mode === "recovery") {
+      if (!passwordChecks.allValid) {
+        setError(
+          "New password must be at least 8 characters and include 1 uppercase letter and 1 number.",
+        );
+        return;
+      }
+      if (!passwordsMatch) {
+        setError("Passwords do not match. Please verify both fields.");
+        return;
+      }
+    }
+
     setLoading(true);
     setError("");
     setNotice("");
@@ -149,19 +280,27 @@ export function AuthScreen({
       if (mode === "signin") {
         const { error: err } = await withAuthTimeout(
           supabase.auth.signInWithPassword({
-            email: email.trim(),
+            email: trimmedEmail,
             password,
           }),
           "Sign-in",
         );
         if (err) throw err;
       } else if (mode === "signup") {
+        const trimmedFirst = firstName.trim();
+        const trimmedLast = lastName.trim();
         const { data, error: err } = await withAuthTimeout(
           supabase.auth.signUp({
-            email: email.trim(),
+            email: trimmedEmail,
             password,
             options: {
               emailRedirectTo: redirectTo,
+              data: {
+                first_name: trimmedFirst,
+                last_name: trimmedLast,
+                full_name: `${trimmedFirst} ${trimmedLast}`.trim(),
+                primary_broker: selectedPrimaryBroker,
+              },
             },
           }),
           "Account creation",
@@ -171,18 +310,29 @@ export function AuthScreen({
           setNotice("Account ready! Entering My Real Desk...");
         } else if (data.user) {
           setNotice(
-            "Account created. Please check your email inbox and click the confirmation link before signing in.",
+            `Account created with ${selectedPrimaryBroker} as Primary Broker. Check your email inbox and click the confirmation link before signing in.`,
           );
         }
-      } else {
+      } else if (mode === "forgot") {
         const { error: err } = await withAuthTimeout(
-          supabase.auth.resetPasswordForEmail(email.trim(), {
+          supabase.auth.resetPasswordForEmail(trimmedEmail, {
             redirectTo,
           }),
           "Password reset",
         );
         if (err) throw err;
-        setNotice("Password reset link sent to your email address.");
+        setNotice("Password reset link sent! Check your inbox to set a new password.");
+      } else {
+        const { error: err } = await withAuthTimeout(
+          supabase.auth.updateUser({ password }),
+          "Password update",
+        );
+        if (err) throw err;
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setNotice("Password updated! Entering My Real Desk...");
+        window.setTimeout(() => {
+          onPasswordResetComplete?.();
+        }, 700);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
@@ -220,6 +370,8 @@ export function AuthScreen({
       setLoading(false);
     }
   };
+
+  const showPasswordMeter = mode === "signup" || mode === "recovery";
 
   return (
     <div className="min-h-screen bg-[#090B0F] text-[#E6E9EF] lg:grid lg:grid-cols-12">
@@ -375,7 +527,7 @@ export function AuthScreen({
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[#00D09C]" />
             <span>
-              PostgreSQL Row Level Security · Broker tokens stay in Edge Secrets
+              PostgreSQL Row Level Security · Zero paid broker APIs needed
             </span>
           </div>
           <span className="font-num">INR ₹ · en-IN</span>
@@ -383,7 +535,7 @@ export function AuthScreen({
       </div>
 
       {/* Right Auth Panel */}
-      <div className="relative flex min-h-screen flex-col justify-center bg-[#F8FAFC] px-6 py-10 text-[#0F172A] transition-colors duration-200 dark:bg-[#0D1017] dark:text-[#E6E9EF] sm:px-12 lg:col-span-5 xl:px-16">
+      <div className="relative flex min-h-screen flex-col justify-center bg-[#F8FAFC] px-6 py-10 text-[#0F172A] transition-colors duration-200 dark:bg-[#0D1017] dark:text-[#E6E9EF] sm:px-10 lg:col-span-5 xl:px-14">
         <button
           type="button"
           onClick={toggleTheme}
@@ -397,7 +549,7 @@ export function AuthScreen({
           )}
         </button>
 
-        <div className="mx-auto w-full max-w-md space-y-6">
+        <div className="mx-auto w-full max-w-md space-y-5">
           {/* Mobile Brand */}
           <div className="flex items-center gap-2.5 lg:hidden">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
@@ -415,37 +567,49 @@ export function AuthScreen({
               <button
                 type="button"
                 onClick={onBackToLanding}
-                className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               >
                 <span>← Back to ArthaDesk</span>
               </button>
             )}
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500 dark:bg-[#00D09C]" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-[#00D09C]">
+                {mode === "signin"
+                  ? "Welcome Back"
+                  : mode === "signup"
+                  ? "Fintech Onboarding"
+                  : mode === "forgot"
+                  ? "Account Recovery"
+                  : "Security Update"}
+              </span>
+            </div>
+            <h2 className="font-display mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
               {mode === "signin"
                 ? "Sign in to your desk"
                 : mode === "signup"
                 ? "Create your trading desk"
-                : "Reset your password"}
+                : mode === "forgot"
+                ? "Reset your password"
+                : "Set new password"}
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               {mode === "signin"
-                ? "Access your multi-broker ledger and synced Groww positions."
+                ? "Access your multi-broker capital ledger and P&L calendar."
                 : mode === "signup"
-                ? "Auto-seeds Groww (Primary), Upstox, Angel One & Zerodha."
-                : "We will email you a secure password recovery link."}
+                ? `Auto-seeds all 4 brokers with ${selectedPrimaryBroker} set as Primary.`
+                : mode === "forgot"
+                ? "We will email you a secure password recovery link."
+                : "Choose a strong new password for your ArthaDesk account."}
             </p>
           </div>
 
-          {/* Sign In / Sign Up Tabs */}
-          {mode !== "forgot" && (
+          {/* Sign In / Create Account Tabs */}
+          {(mode === "signin" || mode === "signup") && (
             <div className="grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-[#1E2430] dark:bg-[#090B0F]">
               <button
                 type="button"
-                onClick={() => {
-                  setMode("signin");
-                  setError("");
-                  setNotice("");
-                }}
+                onClick={() => switchMode("signin")}
                 className={`rounded-lg py-2 text-xs font-semibold transition ${
                   mode === "signin"
                     ? "bg-white text-slate-900 shadow-sm dark:bg-[#181D27] dark:text-white"
@@ -456,11 +620,7 @@ export function AuthScreen({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setMode("signup");
-                  setError("");
-                  setNotice("");
-                }}
+                onClick={() => switchMode("signup")}
                 className={`rounded-lg py-2 text-xs font-semibold transition ${
                   mode === "signup"
                     ? "bg-white text-slate-900 shadow-sm dark:bg-[#181D27] dark:text-white"
@@ -487,7 +647,7 @@ export function AuthScreen({
           )}
 
           {/* Google OAuth Button */}
-          {mode !== "forgot" && (
+          {(mode === "signin" || mode === "signup") && (
             <>
               <button
                 type="button"
@@ -518,61 +678,186 @@ export function AuthScreen({
 
               <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 <div className="h-px flex-1 bg-slate-200 dark:bg-[#1E2430]" />
-                <span>or email</span>
+                <span>
+                  {mode === "signup" ? "or register with email" : "or email"}
+                </span>
                 <div className="h-px flex-1 bg-slate-200 dark:bg-[#1E2430]" />
               </div>
             </>
           )}
 
-          {/* Email / Password Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Email address
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@domain.com"
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                />
+          {/* Main Auth Form */}
+          <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
+            {/* Create Account: First & Last Name */}
+            {mode === "signup" && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    First Name
+                  </label>
+                  <div className="relative">
+                    <UserIcon className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      type="text"
+                      required
+                      autoComplete="given-name"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="Ankit"
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60 dark:focus:ring-[#00D09C]/10"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Last Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="family-name"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    placeholder="Pareek"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60 dark:focus:ring-[#00D09C]/10"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
+            {/* Email Address (all modes except Set New Password recovery) */}
+            {mode !== "recovery" && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Email address
+                  </label>
+                  {mode === "signup" && hasTypedEmail && (
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                        isEmailValid
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : "text-red-500 dark:text-red-400"
+                      }`}
+                    >
+                      {isEmailValid ? (
+                        <>
+                          <Check className="h-3 w-3" />
+                          <span>Valid email</span>
+                        </>
+                      ) : (
+                        <>
+                          <X className="h-3 w-3" />
+                          <span>Invalid email format</span>
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@domain.com"
+                    className={`w-full rounded-xl border bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 transition focus:outline-none focus:ring-2 dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 ${
+                      mode === "signup" && hasTypedEmail && !isEmailValid
+                        ? "border-red-300 focus:border-red-500 focus:ring-red-500/15 dark:border-red-500/50 dark:focus:border-red-400 dark:focus:ring-red-500/10"
+                        : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/15 dark:border-[#222835] dark:focus:border-[#00D09C]/60 dark:focus:ring-[#00D09C]/10"
+                    }`}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Create Account: Primary Broker Choice */}
+            {mode === "signup" && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Primary Broker Choice
+                  </label>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Marked as Primary on login
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {BROKER_CHOICES.map((broker) => {
+                    const active = selectedPrimaryBroker === broker.name;
+                    return (
+                      <button
+                        key={broker.name}
+                        type="button"
+                        onClick={() => setSelectedPrimaryBroker(broker.name)}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+                          active
+                            ? `${broker.activeBorder} ${broker.activeBg} ${broker.activeText} shadow-sm`
+                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-slate-400 dark:hover:border-[#323B4F] dark:hover:text-slate-200"
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: broker.dotColor }}
+                        />
+                        <span className="truncate">{broker.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Password / New Password */}
             {mode !== "forgot" && (
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Password
+                    {mode === "signin" ? "Password" : "New Password"}
                   </label>
                   {mode === "signin" && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setMode("forgot");
-                        setError("");
-                        setNotice("");
-                      }}
+                      onClick={() => switchMode("forgot")}
                       className="text-xs text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-[#00D09C]"
                     >
                       Forgot password?
                     </button>
                   )}
+                  {showPasswordMeter && password.length > 0 && (
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        passwordChecks.strength === "Strong"
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : passwordChecks.strength === "Fair"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-red-500 dark:text-red-400"
+                      }`}
+                    >
+                      {passwordChecks.strength}
+                    </span>
+                  )}
                 </div>
+
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
                   <input
                     type={showPassword ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={mode === "signin" ? 6 : 8}
+                    autoComplete={
+                      mode === "signin" ? "current-password" : "new-password"
+                    }
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                    placeholder={
+                      mode === "signin"
+                        ? "Enter your password"
+                        : "Minimum 8 characters"
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 transition focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60 dark:focus:ring-[#00D09C]/10"
                   />
                   <button
                     type="button"
@@ -581,6 +866,124 @@ export function AuthScreen({
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Live Password Strength Bar & Inline Checklist */}
+                {showPasswordMeter && (
+                  <div className="mt-2 space-y-2">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[1, 2, 3].map((step) => {
+                        const active = passwordChecks.passed >= step;
+                        const barColor =
+                          passwordChecks.strength === "Strong"
+                            ? "bg-emerald-500 dark:bg-[#00D09C]"
+                            : passwordChecks.strength === "Fair"
+                            ? "bg-amber-500"
+                            : "bg-red-500";
+                        return (
+                          <div
+                            key={step}
+                            className={`h-1.5 rounded-full transition-colors ${
+                              active
+                                ? barColor
+                                : "bg-slate-200 dark:bg-[#1E2430]"
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      <span
+                        className={`inline-flex items-center gap-1 ${
+                          passwordChecks.hasMinLen
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>8+ chars</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 ${
+                          passwordChecks.hasUpper
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>1 uppercase</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 ${
+                          passwordChecks.hasNumber
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>1 number</span>
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Confirm Password (Create Account & Set New Password) */}
+            {(mode === "signup" || mode === "recovery") && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Confirm Password
+                  </label>
+                  {hasTypedConfirm && (
+                    <span
+                      className={`text-[11px] font-medium ${
+                        passwordsMatch
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : "text-red-500 dark:text-red-400"
+                      }`}
+                    >
+                      {passwordsMatch
+                        ? "Passwords match ✓"
+                        : "Passwords do not match"}
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className={`w-full rounded-xl border bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 transition focus:outline-none focus:ring-2 dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 ${
+                      hasTypedConfirm
+                        ? passwordsMatch
+                          ? "border-emerald-400 focus:border-emerald-500 focus:ring-emerald-500/15 dark:border-[#00D09C]/60 dark:focus:border-[#00D09C] dark:focus:ring-[#00D09C]/10"
+                          : "border-red-300 focus:border-red-500 focus:ring-red-500/15 dark:border-red-500/50 dark:focus:border-red-400 dark:focus:ring-red-500/10"
+                        : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-500/15 dark:border-[#222835] dark:focus:border-[#00D09C]/60 dark:focus:ring-[#00D09C]/10"
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    className="absolute right-3 top-2.5 rounded p-0.5 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300"
+                    aria-label={
+                      showConfirmPassword
+                        ? "Hide confirm password"
+                        : "Show confirm password"
+                    }
+                  >
+                    {showConfirmPassword ? (
                       <EyeOff className="h-4 w-4" />
                     ) : (
                       <Eye className="h-4 w-4" />
@@ -601,21 +1004,19 @@ export function AuthScreen({
                   : mode === "signin"
                   ? "Sign In"
                   : mode === "signup"
-                  ? "Create Account"
-                  : "Send Reset Link"}
+                  ? "Create Trading Desk"
+                  : mode === "forgot"
+                  ? "Send Reset Link"
+                  : "Update Password & Enter Desk"}
               </span>
               {!loading && <ArrowRight className="h-4 w-4" />}
             </button>
 
-            {mode === "forgot" && (
+            {(mode === "forgot" || mode === "recovery") && (
               <button
                 type="button"
-                onClick={() => {
-                  setMode("signin");
-                  setError("");
-                  setNotice("");
-                }}
-                className="w-full text-center text-xs font-medium text-slate-400 hover:text-white"
+                onClick={() => switchMode("signin")}
+                className="w-full text-center text-xs font-medium text-slate-500 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               >
                 ← Back to Sign In
               </button>
@@ -623,7 +1024,7 @@ export function AuthScreen({
           </form>
 
           {/* Guest Demo Mode Divider & CTA */}
-          <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-[#1C212C]">
+          <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-[#1C212C]">
             <button
               type="button"
               onClick={onEnterDemo}
@@ -644,7 +1045,10 @@ export function AuthScreen({
 
             {!isSupabaseConfigured && (
               <p className="text-[11px] leading-relaxed text-slate-500">
-                Cloud Auth is offline because <code className="text-slate-400">VITE_SUPABASE_URL</code> is not set in <code className="text-slate-400">.env</code>. Demo Workspace works offline with full functionality.
+                Cloud Auth is offline because{" "}
+                <code className="text-slate-400">VITE_SUPABASE_URL</code> is not
+                set in <code className="text-slate-400">.env</code>. Demo
+                Workspace works offline with full functionality.
               </p>
             )}
           </div>

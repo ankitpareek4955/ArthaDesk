@@ -107,6 +107,8 @@ export function App() {
     workspaceMode,
     setWorkspaceMode,
     authLoading,
+    passwordRecoveryMode,
+    clearPasswordRecovery,
     dataLoading,
     brokers,
     primaryBroker,
@@ -459,6 +461,36 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#030508] font-num text-xs text-slate-400">
         Initializing ArthaDesk...
       </div>
+    );
+  }
+
+  // Password recovery link flow (Set New Password)
+  if (passwordRecoveryMode) {
+    return (
+      <>
+        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
+        <AuthScreen
+          initialMode="recovery"
+          onPasswordResetComplete={() => {
+            clearPasswordRecovery();
+            if (user) {
+              setWorkspaceMode("REAL");
+              setEntryStage("DASHBOARD");
+            } else {
+              setEntryStage("AUTH");
+            }
+          }}
+          onEnterDemo={() => {
+            clearPasswordRecovery();
+            handleEnterDemo();
+          }}
+          onBackToLanding={() => {
+            clearPasswordRecovery();
+            setEntryStage("LANDING");
+          }}
+          hasActiveDemoSession={enteredDemo}
+        />
+      </>
     );
   }
 

@@ -160,21 +160,30 @@ create policy "Users can delete their own ledger entries"
   using (auth.uid() = user_id);
 
 -- ----------------------------------------------------------------------------
--- 4. Auto-Seed Default Brokers on New User Signup (Groww as Primary)
+-- 4. Auto-Seed Default Brokers on New User Signup (Respecting Primary Broker)
 -- ----------------------------------------------------------------------------
-create or replace function public.seed_default_brokers_for_user(target_user_id uuid)
+create or replace function public.seed_default_brokers_for_user(
+  target_user_id uuid,
+  preferred_primary text default 'Groww'
+)
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  primary_choice text := case
+    when preferred_primary in ('Groww', 'Upstox', 'Angel One', 'Zerodha')
+      then preferred_primary
+    else 'Groww'
+  end;
 begin
   insert into public.broker_accounts (user_id, broker_name, is_primary, initial_capital)
   values
-    (target_user_id, 'Groww', true, 0),
-    (target_user_id, 'Upstox', false, 0),
-    (target_user_id, 'Angel One', false, 0),
-    (target_user_id, 'Zerodha', false, 0)
+    (target_user_id, 'Groww', primary_choice = 'Groww', 0),
+    (target_user_id, 'Upstox', primary_choice = 'Upstox', 0),
+    (target_user_id, 'Angel One', primary_choice = 'Angel One', 0),
+    (target_user_id, 'Zerodha', primary_choice = 'Zerodha', 0)
   on conflict (user_id, broker_name) do nothing;
 end;
 $$;
@@ -185,8 +194,10 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  meta_primary text := coalesce(new.raw_user_meta_data->>'primary_broker', 'Groww');
 begin
-  perform public.seed_default_brokers_for_user(new.id);
+  perform public.seed_default_brokers_for_user(new.id, meta_primary);
   return new;
 end;
 $$;
@@ -206,12 +217,13 @@ set search_path = public
 as $$
 declare
   uid uuid := auth.uid();
+  meta_primary text := coalesce(auth.jwt()->'user_metadata'->>'primary_broker', 'Groww');
 begin
   if uid is null then
     raise exception 'Not authenticated';
   end if;
 
-  perform public.seed_default_brokers_for_user(uid);
+  perform public.seed_default_brokers_for_user(uid, meta_primary);
 
   return query
   select * from public.broker_accounts

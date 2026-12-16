@@ -157,8 +157,20 @@ function saveDemoState(state: StoredDemoState) {
   }
 }
 
+function resolvePreferredPrimaryBroker(activeUser?: User | null): BrokerName {
+  const raw = activeUser?.user_metadata?.primary_broker;
+  if (
+    typeof raw === "string" &&
+    BROKER_ORDER.includes(raw as BrokerName)
+  ) {
+    return raw as BrokerName;
+  }
+  return "Groww";
+}
+
 async function ensureSupabaseBrokers(
   activeUserId: string,
+  preferredPrimary: BrokerName = "Groww",
 ): Promise<BrokerAccount[]> {
   if (!supabase) return [];
 
@@ -177,7 +189,7 @@ async function ensureSupabaseBrokers(
   ).map((broker_name) => ({
     user_id: activeUserId,
     broker_name,
-    is_primary: broker_name === "Groww",
+    is_primary: broker_name === preferredPrimary,
     initial_capital: 0,
     margin_utilized: 0,
   }));
@@ -199,6 +211,43 @@ async function ensureSupabaseBrokers(
 
     if (reloadErr) throw reloadErr;
     brokerRows = reloadedBrokers ?? [];
+  }
+
+  // If signup metadata specifies a non-Groww primary broker and no trades exist yet,
+  // align is_primary cleanly even if the DB signup trigger pre-seeded Groww as primary.
+  const rows = (brokerRows ?? []) as BrokerAccount[];
+  const currentPrimary = rows.find((b) => b.is_primary);
+  if (
+    preferredPrimary !== "Groww" &&
+    currentPrimary &&
+    currentPrimary.broker_name !== preferredPrimary
+  ) {
+    const { count: entryCount } = await supabase
+      .from("ledger_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", activeUserId);
+
+    if ((entryCount ?? 0) === 0) {
+      await supabase
+        .from("broker_accounts")
+        .update({ is_primary: false })
+        .eq("user_id", activeUserId)
+        .eq("is_primary", true);
+
+      await supabase
+        .from("broker_accounts")
+        .update({ is_primary: true })
+        .eq("user_id", activeUserId)
+        .eq("broker_name", preferredPrimary);
+
+      const { data: syncedBrokers } = await supabase
+        .from("broker_accounts")
+        .select("*")
+        .eq("user_id", activeUserId);
+      if (syncedBrokers) {
+        brokerRows = syncedBrokers;
+      }
+    }
   }
 
   return normalizeBrokerRows((brokerRows ?? []) as BrokerAccount[]);
@@ -242,6 +291,23 @@ export type GrowwSnapshotInput = BrokerSnapshotInput;
 export function useTradeLedger() {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() => {
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const rawHash = window.location.hash.startsWith("#")
+        ? window.location.hash.slice(1)
+        : window.location.hash;
+      const hashParams = new URLSearchParams(
+        rawHash.includes("?") ? rawHash.slice(rawHash.indexOf("?") + 1) : rawHash,
+      );
+      return (
+        searchParams.get("type") === "recovery" ||
+        hashParams.get("type") === "recovery"
+      );
+    } catch {
+      return false;
+    }
+  });
   const [dataLoading, setDataLoading] = useState<boolean>(false);
 
   // Isolated Real Desk state (Supabase-backed only — never seeded with fake trades)
@@ -298,7 +364,10 @@ export function useTradeLedger() {
       const task = (async () => {
         setDataLoading(true);
         try {
-          const normalizedBrokers = await ensureSupabaseBrokers(activeUser.id);
+          const normalizedBrokers = await ensureSupabaseBrokers(
+            activeUser.id,
+            resolvePreferredPrimaryBroker(activeUser),
+          );
 
           const { data: ledgerRows, error: ledgerErr } = await supabase
             .from("ledger_entries")
@@ -378,6 +447,10 @@ export function useTradeLedger() {
         const nextUser = session?.user ?? null;
         setUser(nextUser);
         setAuthLoading(false);
+
+        if (event === "PASSWORD_RECOVERY") {
+          setPasswordRecoveryMode(true);
+        }
 
         if (nextUser) {
           if (event === "SIGNED_IN") {
@@ -869,7 +942,10 @@ export function useTradeLedger() {
       }
       const activeUserId = authData.user.id;
 
-      const ensuredBrokers = await ensureSupabaseBrokers(activeUserId);
+      const ensuredBrokers = await ensureSupabaseBrokers(
+        activeUserId,
+        resolvePreferredPrimaryBroker(authData.user),
+      );
       setRealBrokers(ensuredBrokers);
       const liveBrokerByName = new Map<BrokerName, string>(
         ensuredBrokers.map((b) => [b.broker_name, b.id]),
@@ -1058,7 +1134,10 @@ export function useTradeLedger() {
 
       let liveBrokers = brokers;
       if (workspaceMode === "REAL" && supabase && user) {
-        liveBrokers = await ensureSupabaseBrokers(user.id);
+        liveBrokers = await ensureSupabaseBrokers(
+          user.id,
+          resolvePreferredPrimaryBroker(user),
+        );
         setRealBrokers(liveBrokers);
       }
 
@@ -1275,7 +1354,10 @@ export function useTradeLedger() {
         sourceBrokerNameById.set(b.id, b.broker_name);
       }
 
-      const ensuredBrokers = await ensureSupabaseBrokers(user.id);
+      const ensuredBrokers = await ensureSupabaseBrokers(
+        user.id,
+        resolvePreferredPrimaryBroker(user),
+      );
       const targetBrokerIdByName = new Map<BrokerName, string>(
         ensuredBrokers.map((b) => [b.broker_name, b.id]),
       );
@@ -1366,6 +1448,8 @@ export function useTradeLedger() {
     workspaceMode,
     setWorkspaceMode,
     authLoading,
+    passwordRecoveryMode,
+    clearPasswordRecovery: () => setPasswordRecoveryMode(false),
     dataLoading,
     brokers,
     primaryBroker,

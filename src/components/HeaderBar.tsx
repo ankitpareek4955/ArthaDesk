@@ -89,9 +89,34 @@ export function HeaderBar({
   isKillSwitchActive,
 }: HeaderBarProps) {
   const { isDark, toggleTheme } = useTheme();
-  const userInitial = user?.email
-    ? user.email.slice(0, 2).toUpperCase()
-    : "DM";
+  const fullName =
+    typeof user?.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name.trim()
+      : "";
+  const firstName =
+    typeof user?.user_metadata?.first_name === "string"
+      ? user.user_metadata.first_name.trim()
+      : "";
+  const lastName =
+    typeof user?.user_metadata?.last_name === "string"
+      ? user.user_metadata.last_name.trim()
+      : "";
+  const userInitial =
+    firstName && lastName
+      ? `${firstName[0]}${lastName[0]}`.toUpperCase()
+      : fullName
+      ? fullName
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((p) => p[0] || "")
+          .join("")
+          .toUpperCase()
+      : user?.email
+      ? user.email.slice(0, 2).toUpperCase()
+      : "DM";
+  const userTooltip = fullName
+    ? `${fullName} (${user?.email ?? ""})`
+    : user?.email ?? "Guest Demo Session";
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-[#1B202B] dark:bg-[#090B0F]/95">
@@ -281,7 +306,7 @@ export function HeaderBar({
                     ? "border border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
                     : "border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
                 }`}
-                title={user?.email ?? "Guest Demo Session"}
+                title={userTooltip}
               >
                 {userInitial}
               </div>
