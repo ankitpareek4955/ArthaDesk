@@ -58,8 +58,12 @@ create unique index if not exists ledger_entries_external_ref_unique_idx
   where external_ref is not null;
 
 -- ----------------------------------------------------------------------------
--- 3. Row Level Security (RLS)
+-- 3. Table Privileges & Row Level Security (RLS)
 -- ----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.broker_accounts to authenticated;
+grant select, insert, update, delete on table public.ledger_entries to authenticated;
+
 alter table public.broker_accounts enable row level security;
 alter table public.ledger_entries enable row level security;
 

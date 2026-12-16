@@ -118,7 +118,18 @@ export async function parseBrokerReportFile(
   const sheetsProcessed: string[] = [];
   const fileRefCounts = new Map<string, number>();
 
-  for (const sheetName of workbook.SheetNames) {
+  // Groww F&O P&L workbooks include both "Trade Level" and "Contract Level" summary sheets.
+  // If a Trade Level sheet exists, skip summary sheets so trades aren't double-counted.
+  const hasTradeLevelSheet = workbook.SheetNames.some((n) =>
+    /trade\s*level/i.test(n),
+  );
+  const targetSheets = hasTradeLevelSheet
+    ? workbook.SheetNames.filter(
+        (n) => !/contract\s*level|summary|overview/i.test(n),
+      )
+    : workbook.SheetNames;
+
+  for (const sheetName of targetSheets) {
     const sheet = workbook.Sheets[sheetName];
     const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
       header: 1,
