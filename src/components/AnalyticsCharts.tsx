@@ -331,10 +331,13 @@ export function AnalyticsCharts({
               );
               return brokerStats.map((b) => {
                 const theme = BROKER_THEMES[b.broker.broker_name];
-                const widthPct = Math.max(
-                  6,
-                  Math.round((Math.abs(b.netPnl) / maxAbs) * 100),
-                );
+                const widthPct =
+                  b.netPnl === 0
+                    ? 0
+                    : Math.max(
+                        6,
+                        Math.round((Math.abs(b.netPnl) / maxAbs) * 100),
+                      );
                 const pos = b.netPnl >= 0;
                 return (
                   <div key={b.broker.id} className="space-y-1">

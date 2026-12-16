@@ -23,56 +23,11 @@ import { sortBrokersGrowwFirst } from "../utils/ledgerAnalytics";
 
 const STORAGE_KEY = "tradeledger_in_demo_v1";
 
+export type WorkspaceMode = "REAL" | "DEMO";
+
 interface StoredDemoState {
   brokers: BrokerAccount[];
   entries: LedgerEntry[];
-}
-
-async function ensureSupabaseBrokers(
-  activeUserId: string,
-): Promise<BrokerAccount[]> {
-  if (!supabase) return [];
-
-  let { data: brokerRows, error: brokerErr } = await supabase
-    .from("broker_accounts")
-    .select("*")
-    .eq("user_id", activeUserId);
-
-  if (brokerErr) throw brokerErr;
-
-  const existingNames = new Set(
-    (brokerRows ?? []).map((b) => b.broker_name as BrokerName),
-  );
-  const missingBrokers = BROKER_ORDER.filter(
-    (name) => !existingNames.has(name),
-  ).map((broker_name) => ({
-    user_id: activeUserId,
-    broker_name,
-    is_primary: broker_name === "Groww",
-    initial_capital: 0,
-    margin_utilized: 0,
-  }));
-
-  if (missingBrokers.length > 0) {
-    const { error: upsertErr } = await supabase
-      .from("broker_accounts")
-      .upsert(missingBrokers, {
-        onConflict: "user_id,broker_name",
-        ignoreDuplicates: true,
-      });
-
-    if (upsertErr) throw upsertErr;
-
-    const { data: reloadedBrokers, error: reloadErr } = await supabase
-      .from("broker_accounts")
-      .select("*")
-      .eq("user_id", activeUserId);
-
-    if (reloadErr) throw reloadErr;
-    brokerRows = reloadedBrokers ?? [];
-  }
-
-  return normalizeBrokerRows((brokerRows ?? []) as BrokerAccount[]);
 }
 
 function normalizeBrokerRows(rows: BrokerAccount[]): BrokerAccount[] {
@@ -128,6 +83,53 @@ function saveDemoState(state: StoredDemoState) {
   }
 }
 
+async function ensureSupabaseBrokers(
+  activeUserId: string,
+): Promise<BrokerAccount[]> {
+  if (!supabase) return [];
+
+  let { data: brokerRows, error: brokerErr } = await supabase
+    .from("broker_accounts")
+    .select("*")
+    .eq("user_id", activeUserId);
+
+  if (brokerErr) throw brokerErr;
+
+  const existingNames = new Set(
+    (brokerRows ?? []).map((b) => b.broker_name as BrokerName),
+  );
+  const missingBrokers = BROKER_ORDER.filter(
+    (name) => !existingNames.has(name),
+  ).map((broker_name) => ({
+    user_id: activeUserId,
+    broker_name,
+    is_primary: broker_name === "Groww",
+    initial_capital: 0,
+    margin_utilized: 0,
+  }));
+
+  if (missingBrokers.length > 0) {
+    const { error: upsertErr } = await supabase
+      .from("broker_accounts")
+      .upsert(missingBrokers, {
+        onConflict: "user_id,broker_name",
+        ignoreDuplicates: true,
+      });
+
+    if (upsertErr) throw upsertErr;
+
+    const { data: reloadedBrokers, error: reloadErr } = await supabase
+      .from("broker_accounts")
+      .select("*")
+      .eq("user_id", activeUserId);
+
+    if (reloadErr) throw reloadErr;
+    brokerRows = reloadedBrokers ?? [];
+  }
+
+  return normalizeBrokerRows((brokerRows ?? []) as BrokerAccount[]);
+}
+
 export interface NewEntryInput {
   broker_id: string;
   entry_date: string;
@@ -155,12 +157,21 @@ export function useTradeLedger() {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const [dataLoading, setDataLoading] = useState<boolean>(false);
-  const [brokers, setBrokers] = useState<BrokerAccount[]>(() =>
-    loadDemoState().brokers,
+
+  // Isolated Real Desk state (Supabase-backed only — never seeded with fake trades)
+  const [realBrokers, setRealBrokers] = useState<BrokerAccount[]>([]);
+  const [realEntries, setRealEntries] = useState<LedgerEntry[]>([]);
+
+  // Isolated Demo Preview state (LocalStorage / in-memory sample data only)
+  const [demoBrokers, setDemoBrokers] = useState<BrokerAccount[]>(
+    () => loadDemoState().brokers,
   );
-  const [entries, setEntries] = useState<LedgerEntry[]>(() =>
-    loadDemoState().entries,
+  const [demoEntries, setDemoEntries] = useState<LedgerEntry[]>(
+    () => loadDemoState().entries,
   );
+
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("REAL");
+
   const [statusBanner, setStatusBanner] = useState<{
     type: "success" | "error" | "info";
     message: string;
@@ -169,7 +180,9 @@ export function useTradeLedger() {
   const inFlightFetchRef = useRef<Promise<void> | null>(null);
   const lastFetchedUserIdRef = useRef<string | null>(null);
 
-  const isDemoMode = !user;
+  const isDemoMode = workspaceMode === "DEMO" || !user;
+  const brokers = workspaceMode === "REAL" && user ? realBrokers : demoBrokers;
+  const entries = workspaceMode === "REAL" && user ? realEntries : demoEntries;
 
   const notify = useCallback(
     (type: "success" | "error" | "info", message: string) => {
@@ -178,11 +191,10 @@ export function useTradeLedger() {
     [],
   );
 
+  // Persist only Demo Preview state to LocalStorage
   useEffect(() => {
-    if (isDemoMode) {
-      saveDemoState({ brokers, entries });
-    }
-  }, [isDemoMode, brokers, entries]);
+    saveDemoState({ brokers: demoBrokers, entries: demoEntries });
+  }, [demoBrokers, demoEntries]);
 
   const fetchSupabaseData = useCallback(
     async (activeUser: User, force = false) => {
@@ -211,8 +223,10 @@ export function useTradeLedger() {
 
           if (ledgerErr) throw ledgerErr;
 
-          setBrokers(normalizedBrokers);
-          setEntries(normalizeEntryRows((ledgerRows ?? []) as LedgerEntry[]));
+          setRealBrokers(normalizedBrokers);
+          setRealEntries(
+            normalizeEntryRows((ledgerRows ?? []) as LedgerEntry[]),
+          );
         } catch (err) {
           console.error("Failed to load Supabase ledger data:", err);
           notify(
@@ -231,10 +245,11 @@ export function useTradeLedger() {
     [notify],
   );
 
-  // Initialize Supabase Auth listener
+  // Initialize Supabase Auth listener — always land logged-in users on My Real Desk
   useEffect(() => {
     if (!supabase) {
       setAuthLoading(false);
+      setWorkspaceMode("DEMO");
       return;
     }
 
@@ -245,6 +260,7 @@ export function useTradeLedger() {
       setUser(sessionUser);
       setAuthLoading(false);
       if (sessionUser) {
+        setWorkspaceMode("REAL");
         fetchSupabaseData(sessionUser);
       }
     });
@@ -254,6 +270,9 @@ export function useTradeLedger() {
         const nextUser = session?.user ?? null;
         setUser(nextUser);
         if (nextUser) {
+          if (event === "SIGNED_IN") {
+            setWorkspaceMode("REAL");
+          }
           if (event === "SIGNED_IN" || event === "USER_UPDATED") {
             fetchSupabaseData(nextUser, true);
           } else {
@@ -261,9 +280,8 @@ export function useTradeLedger() {
           }
         } else {
           lastFetchedUserIdRef.current = null;
-          const demo = loadDemoState();
-          setBrokers(demo.brokers);
-          setEntries(demo.entries);
+          setRealBrokers([]);
+          setRealEntries([]);
         }
       },
     );
@@ -297,7 +315,7 @@ export function useTradeLedger() {
         input.charges,
       );
 
-      if (isDemoMode || !supabase || !user) {
+      if (workspaceMode === "DEMO" || !supabase || !user) {
         const created: LedgerEntry = {
           id: `demo-${crypto.randomUUID()}`,
           user_id: DEMO_USER_ID,
@@ -313,8 +331,8 @@ export function useTradeLedger() {
           external_ref: input.external_ref ?? null,
           created_at: new Date().toISOString(),
         };
-        setEntries((prev) => [...prev, created]);
-        notify("success", `Logged ${input.entry_type.toLowerCase()} entry.`);
+        setDemoEntries((prev) => [...prev, created]);
+        notify("success", `Logged ${input.entry_type.toLowerCase()} in Demo Preview.`);
         return created;
       }
 
@@ -342,11 +360,11 @@ export function useTradeLedger() {
       }
 
       const row = normalizeEntryRows([data as LedgerEntry])[0];
-      setEntries((prev) => [...prev, row]);
-      notify("success", `Saved ${input.entry_type.toLowerCase()} to Supabase.`);
+      setRealEntries((prev) => [...prev, row]);
+      notify("success", `Saved ${input.entry_type.toLowerCase()} to My Real Desk.`);
       return row;
     },
-    [isDemoMode, user, notify],
+    [workspaceMode, user, notify],
   );
 
   const updateEntry = useCallback(
@@ -357,8 +375,8 @@ export function useTradeLedger() {
         input.charges,
       );
 
-      if (isDemoMode || !supabase || !user) {
-        setEntries((prev) =>
+      if (workspaceMode === "DEMO" || !supabase || !user) {
+        setDemoEntries((prev) =>
           prev.map((e) =>
             e.id === id
               ? {
@@ -376,7 +394,7 @@ export function useTradeLedger() {
               : e,
           ),
         );
-        notify("success", "Updated ledger entry.");
+        notify("success", "Updated Demo Preview entry.");
         return;
       }
 
@@ -404,17 +422,17 @@ export function useTradeLedger() {
       }
 
       const updatedRow = normalizeEntryRows([data as LedgerEntry])[0];
-      setEntries((prev) => prev.map((e) => (e.id === id ? updatedRow : e)));
-      notify("success", "Updated entry in Supabase.");
+      setRealEntries((prev) => prev.map((e) => (e.id === id ? updatedRow : e)));
+      notify("success", "Updated entry in My Real Desk.");
     },
-    [isDemoMode, user, notify],
+    [workspaceMode, user, notify],
   );
 
   const deleteEntry = useCallback(
     async (id: string) => {
-      if (isDemoMode || !supabase || !user) {
-        setEntries((prev) => prev.filter((e) => e.id !== id));
-        notify("info", "Deleted ledger entry.");
+      if (workspaceMode === "DEMO" || !supabase || !user) {
+        setDemoEntries((prev) => prev.filter((e) => e.id !== id));
+        notify("info", "Deleted Demo Preview entry.");
         return;
       }
 
@@ -429,10 +447,10 @@ export function useTradeLedger() {
         throw error;
       }
 
-      setEntries((prev) => prev.filter((e) => e.id !== id));
-      notify("info", "Deleted entry from Supabase.");
+      setRealEntries((prev) => prev.filter((e) => e.id !== id));
+      notify("info", "Deleted entry from My Real Desk.");
     },
-    [isDemoMode, user, notify],
+    [workspaceMode, user, notify],
   );
 
   const toggleHoliday = useCallback(
@@ -473,7 +491,7 @@ export function useTradeLedger() {
         brokers.map((b) => [b.broker_name, b.id]),
       );
 
-      if (isDemoMode || !supabase || !user) {
+      if (workspaceMode === "DEMO" || !supabase || !user) {
         const created: LedgerEntry[] = nonDuplicates.map((r) => ({
           id: `demo-${crypto.randomUUID()}`,
           user_id: DEMO_USER_ID,
@@ -490,10 +508,10 @@ export function useTradeLedger() {
           external_ref: r.external_ref,
           created_at: new Date().toISOString(),
         }));
-        setEntries((prev) => [...prev, ...created]);
+        setDemoEntries((prev) => [...prev, ...created]);
         notify(
           "success",
-          `Imported ${created.length} trade(s) into local ledger.`,
+          `Imported ${created.length} trade(s) into Demo Preview.`,
         );
         return created.length;
       }
@@ -508,7 +526,7 @@ export function useTradeLedger() {
       const activeUserId = authData.user.id;
 
       const ensuredBrokers = await ensureSupabaseBrokers(activeUserId);
-      setBrokers(ensuredBrokers);
+      setRealBrokers(ensuredBrokers);
       const liveBrokerByName = new Map<BrokerName, string>(
         ensuredBrokers.map((b) => [b.broker_name, b.id]),
       );
@@ -519,7 +537,6 @@ export function useTradeLedger() {
         throw new Error("Could not locate or create Groww broker account.");
       }
 
-      // Fetch existing external_ref values to deduplicate cleanly without hitting partial index ON CONFLICT
       const { data: existingRefRows, error: refErr } = await supabase
         .from("ledger_entries")
         .select("broker_id, external_ref")
@@ -538,7 +555,6 @@ export function useTradeLedger() {
       );
       const batchRefSet = new Set<string>();
 
-      // Build strict schema-matching rows (no UI-only fields)
       const payload = nonDuplicates
         .map((r) => {
           const targetBrokerId =
@@ -568,7 +584,7 @@ export function useTradeLedger() {
         .filter((row): row is NonNullable<typeof row> => row !== null);
 
       if (payload.length === 0) {
-        notify("info", "All parsed rows already exist in Supabase.");
+        notify("info", "All parsed rows already exist in My Real Desk.");
         return 0;
       }
 
@@ -584,26 +600,26 @@ export function useTradeLedger() {
       }
 
       const inserted = normalizeEntryRows((data ?? []) as LedgerEntry[]);
-      setEntries((prev) => [...prev, ...inserted]);
+      setRealEntries((prev) => [...prev, ...inserted]);
       notify(
         "success",
-        `Imported ${inserted.length} new trade(s) to Supabase.`,
+        `Imported ${inserted.length} new trade(s) to My Real Desk.`,
       );
       return inserted.length;
     },
-    [brokers, primaryBroker, isDemoMode, user, notify],
+    [brokers, primaryBroker, workspaceMode, user, notify],
   );
 
   const updateBrokerMargin = useCallback(
     async (brokerId: string, marginUtilized: number) => {
       const cleanVal = Math.max(0, Number(marginUtilized.toFixed(2)));
-      if (isDemoMode || !supabase || !user) {
-        setBrokers((prev) =>
+      if (workspaceMode === "DEMO" || !supabase || !user) {
+        setDemoBrokers((prev) =>
           prev.map((b) =>
             b.id === brokerId ? { ...b, margin_utilized: cleanVal } : b,
           ),
         );
-        notify("success", "Updated margin utilized.");
+        notify("success", "Updated margin utilized in Demo Preview.");
         return;
       }
 
@@ -617,22 +633,16 @@ export function useTradeLedger() {
         notify("error", formatSupabaseError(error, "Failed to update margin."));
         throw error;
       }
-      setBrokers((prev) =>
+      setRealBrokers((prev) =>
         prev.map((b) =>
           b.id === brokerId ? { ...b, margin_utilized: cleanVal } : b,
         ),
       );
-      notify("success", "Updated margin utilized in Supabase.");
+      notify("success", "Updated margin utilized in My Real Desk.");
     },
-    [isDemoMode, user, notify],
+    [workspaceMode, user, notify],
   );
 
-  /**
-   * 100% Free 10-Second Groww Snapshot Sync:
-   * - Logs today's realized P&L + charges (if provided) under Groww
-   * - Updates Groww margin_utilized
-   * - Optionally syncs Groww initial_capital so Groww Balance = Available Cash + Margin Used
-   */
   const saveGrowwSnapshot = useCallback(
     async (input: GrowwSnapshotInput) => {
       const groww =
@@ -641,7 +651,6 @@ export function useTradeLedger() {
 
       let nextEntries = [...entries];
 
-      // 1. Log today's realized P&L trade if provided
       if (
         input.todayRealizedPnl !== null &&
         (input.todayRealizedPnl !== 0 || input.charges > 0)
@@ -662,7 +671,6 @@ export function useTradeLedger() {
         }
       }
 
-      // 2. Compute updated margin_utilized and optional initial_capital sync
       const nextMargin =
         input.marginUsed !== null
           ? Math.max(0, Number(input.marginUsed.toFixed(2)))
@@ -692,8 +700,8 @@ export function useTradeLedger() {
         );
       }
 
-      if (isDemoMode || !supabase || !user) {
-        setBrokers((prev) =>
+      if (workspaceMode === "DEMO" || !supabase || !user) {
+        setDemoBrokers((prev) =>
           prev.map((b) =>
             b.id === groww.id
               ? {
@@ -722,7 +730,7 @@ export function useTradeLedger() {
           throw error;
         }
 
-        setBrokers((prev) =>
+        setRealBrokers((prev) =>
           prev.map((b) =>
             b.id === groww.id
               ? {
@@ -735,9 +743,9 @@ export function useTradeLedger() {
         );
       }
 
-      notify("success", "Groww snapshot synced to desk.");
+      notify("success", "Groww snapshot saved to desk.");
     },
-    [brokers, primaryBroker, entries, addEntry, isDemoMode, user, notify],
+    [brokers, primaryBroker, entries, addEntry, workspaceMode, user, notify],
   );
 
   const restoreBackupJSON = useCallback(
@@ -750,24 +758,24 @@ export function useTradeLedger() {
         throw new Error("Invalid backup file: missing 'entries' array.");
       }
 
-      if (isDemoMode || !supabase || !user) {
+      if (workspaceMode === "DEMO" || !supabase || !user) {
         if (mode === "replace") {
-          setEntries(normalizeEntryRows(parsed.entries));
+          setDemoEntries(normalizeEntryRows(parsed.entries));
           if (Array.isArray(parsed.brokers) && parsed.brokers.length > 0) {
-            setBrokers(normalizeBrokerRows(parsed.brokers));
+            setDemoBrokers(normalizeBrokerRows(parsed.brokers));
           }
           notify(
             "success",
-            `Restored ${parsed.entries.length} entries from JSON backup.`,
+            `Restored ${parsed.entries.length} entries to Demo Preview.`,
           );
           return;
         }
-        const existingIds = new Set(entries.map((e) => e.id));
+        const existingIds = new Set(demoEntries.map((e) => e.id));
         const toAdd = normalizeEntryRows(
           parsed.entries.filter((e) => !existingIds.has(e.id)),
         );
-        setEntries((prev) => [...prev, ...toAdd]);
-        notify("success", `Merged ${toAdd.length} new entries from backup.`);
+        setDemoEntries((prev) => [...prev, ...toAdd]);
+        notify("success", `Merged ${toAdd.length} entries into Demo Preview.`);
         return;
       }
 
@@ -775,6 +783,7 @@ export function useTradeLedger() {
       for (const b of parsed.brokers ?? []) {
         sourceBrokerNameById.set(b.id, b.broker_name);
       }
+
       const ensuredBrokers = await ensureSupabaseBrokers(user.id);
       const targetBrokerIdByName = new Map<BrokerName, string>(
         ensuredBrokers.map((b) => [b.broker_name, b.id]),
@@ -831,14 +840,12 @@ export function useTradeLedger() {
       }
 
       await fetchSupabaseData(user, true);
-      notify("success", `Restored ${payload.length} entries to Supabase.`);
+      notify("success", `Restored ${payload.length} entries to My Real Desk.`);
     },
     [
-      isDemoMode,
+      workspaceMode,
       user,
-      brokers,
-      entries,
-      primaryBroker,
+      demoEntries,
       notify,
       fetchSupabaseData,
     ],
@@ -847,21 +854,26 @@ export function useTradeLedger() {
   const resetDemoData = useCallback(() => {
     const freshBrokers = normalizeBrokerRows(DEMO_BROKERS);
     const freshEntries = normalizeEntryRows(DEMO_LEDGER_ENTRIES);
-    setBrokers(freshBrokers);
-    setEntries(freshEntries);
+    setDemoBrokers(freshBrokers);
+    setDemoEntries(freshEntries);
     saveDemoState({ brokers: freshBrokers, entries: freshEntries });
-    notify("info", "Demo dataset reset to defaults.");
+    notify("info", "Demo Preview dataset reset to defaults.");
   }, [notify]);
 
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
-    notify("info", "Signed out. Switched back to Guest Demo Mode.");
+    setRealBrokers([]);
+    setRealEntries([]);
+    setWorkspaceMode("DEMO");
+    notify("info", "Signed out.");
   }, [notify]);
 
   return {
     user,
     isDemoMode,
+    workspaceMode,
+    setWorkspaceMode,
     authLoading,
     dataLoading,
     brokers,

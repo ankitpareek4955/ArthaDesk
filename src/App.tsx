@@ -1,5 +1,14 @@
 import { useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowDownUp,
+  CheckCircle2,
+  Eye,
+  Info,
+  Plus,
+  X,
+  Zap,
+} from "lucide-react";
 import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
@@ -10,7 +19,11 @@ import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
 import { SyncGrowwModal } from "./components/SyncGrowwModal";
 import { TradingCalendar } from "./components/TradingCalendar";
-import { useTradeLedger, type NewEntryInput } from "./hooks/useTradeLedger";
+import {
+  useTradeLedger,
+  type NewEntryInput,
+  type WorkspaceMode,
+} from "./hooks/useTradeLedger";
 import { LandingPage } from "./pages/LandingPage";
 import type { BrokerFilter, EnrichedLedgerEntry } from "./types/trading";
 import { getTodayIST } from "./utils/formatters";
@@ -32,6 +45,8 @@ export function App() {
   const {
     user,
     isDemoMode,
+    workspaceMode,
+    setWorkspaceMode,
     authLoading,
     dataLoading,
     brokers,
@@ -127,14 +142,28 @@ export function App() {
       // Ignore storage errors
     }
     setEnteredDemo(true);
+    setWorkspaceMode("DEMO");
     setEntryStage("DASHBOARD");
   };
 
   const handleLaunchDashboard = () => {
     if (user) {
+      setWorkspaceMode("REAL");
       setEntryStage("DASHBOARD");
     } else {
       setEntryStage("AUTH");
+    }
+  };
+
+  const handleWorkspaceModeChange = (mode: WorkspaceMode) => {
+    if (mode === "REAL") {
+      if (!user) {
+        setEntryStage("AUTH");
+        return;
+      }
+      setWorkspaceMode("REAL");
+    } else {
+      setWorkspaceMode("DEMO");
     }
   };
 
@@ -171,8 +200,14 @@ export function App() {
   if (user && entryStage === "LANDING") {
     return (
       <LandingPage
-        onLaunchDashboard={() => setEntryStage("DASHBOARD")}
-        onEnterGuestDemo={() => setEntryStage("DASHBOARD")}
+        onLaunchDashboard={() => {
+          setWorkspaceMode("REAL");
+          setEntryStage("DASHBOARD");
+        }}
+        onEnterGuestDemo={() => {
+          setWorkspaceMode("DEMO");
+          setEntryStage("DASHBOARD");
+        }}
       />
     );
   }
@@ -221,6 +256,8 @@ export function App() {
         onViewChange={setActiveView}
         user={user}
         isDemoMode={isDemoMode}
+        workspaceMode={user ? workspaceMode : "DEMO"}
+        onWorkspaceModeChange={handleWorkspaceModeChange}
         onOpenSyncGroww={() => setSyncGrowwOpen(true)}
         onOpenQuickTrade={handleOpenQuickTrade}
         onOpenCapitalModal={handleOpenCapitalModal}
@@ -268,6 +305,68 @@ export function App() {
             Syncing ledger with Supabase...
           </div>
         )}
+
+        {/* Demo Preview Banner */}
+        {(workspaceMode === "DEMO" || !user) && (
+          <div className="flex flex-col justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs dark:border-amber-500/25 dark:bg-amber-500/[0.06] sm:flex-row sm:items-center">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+              <Eye className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                <strong>Demo Preview</strong> — Sample multi-broker dataset (isolated from your real Supabase account).
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleWorkspaceModeChange("REAL")}
+              className="self-start font-semibold text-amber-900 underline-offset-2 hover:underline dark:text-amber-300 sm:self-auto"
+            >
+              {user ? "Switch to My Real Desk →" : "Sign In for My Real Desk →"}
+            </button>
+          </div>
+        )}
+
+        {/* Clean Actionable Empty State on My Real Desk when trades === 0 */}
+        {workspaceMode === "REAL" &&
+          Boolean(user) &&
+          !dataLoading &&
+          entries.filter((e) => e.entry_type === "TRADE").length === 0 && (
+            <div className="flex flex-col justify-between gap-4 rounded-xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-[#00D09C]/30 dark:bg-[#10131A] dark:shadow-none lg:flex-row lg:items-center">
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+                  Welcome to Your Real Trading Desk
+                </h2>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Your 4 broker accounts (Groww Primary, Upstox, Angel One, Zerodha) are initialized at ₹0.00. Sync your Groww report, log a trade, or record your starting capital to begin.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSyncGrowwOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>Sync Groww (Free)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenQuickTrade}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-[#242B3A] dark:bg-[#161B24] dark:text-slate-100 dark:hover:bg-[#1E2430]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Log Trade</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenCapitalModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                >
+                  <ArrowDownUp className="h-3.5 w-3.5" />
+                  <span>Add Initial Capital (Deposit/Out)</span>
+                </button>
+              </div>
+            </div>
+          )}
 
         {activeView !== "LEDGER" && (
           <KpiSummaryStrip

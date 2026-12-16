@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { useTheme } from "../context/ThemeContext";
+import type { WorkspaceMode } from "../hooks/useTradeLedger";
 import type { BrokerFilter, BrokerName } from "../types/trading";
 import { BROKER_THEMES } from "../utils/formatters";
 
@@ -27,6 +28,8 @@ interface HeaderBarProps {
   onViewChange: (view: WorkspaceView) => void;
   user: User | null;
   isDemoMode: boolean;
+  workspaceMode: WorkspaceMode;
+  onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   onOpenSyncGroww: () => void;
   onOpenQuickTrade: () => void;
   onOpenCapitalModal: () => void;
@@ -62,6 +65,8 @@ export function HeaderBar({
   onViewChange,
   user,
   isDemoMode,
+  workspaceMode,
+  onWorkspaceModeChange,
   onOpenSyncGroww,
   onOpenQuickTrade,
   onOpenCapitalModal,
@@ -80,27 +85,66 @@ export function HeaderBar({
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
         {/* Row 1: Brand + Quick Actions + Theme Toggle + Account */}
         <div className="flex h-14 items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onBackToLanding}
-            className="flex items-center gap-3 text-left transition hover:opacity-85"
-            title="Return to ArthaDesk Landing"
-          >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
-              <TrendingUp className="h-4 w-4" />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-sm tracking-tight text-slate-900 dark:text-white sm:text-base">
-                <strong className="font-bold">ARTHA</strong>
-                <span className="font-light text-slate-600 dark:text-slate-300">
-                  DESK
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="flex items-center gap-3 text-left transition hover:opacity-85"
+              title="Return to ArthaDesk Landing"
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
+                <TrendingUp className="h-4 w-4" />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-display text-sm tracking-tight text-slate-900 dark:text-white sm:text-base">
+                  <strong className="font-bold">ARTHA</strong>
+                  <span className="font-light text-slate-600 dark:text-slate-300">
+                    DESK
+                  </span>
                 </span>
-              </span>
-              <span className="hidden rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-num text-[10px] text-slate-600 dark:border-[#232936] dark:bg-[#12161F] dark:text-slate-400 sm:inline-block">
-                TradeLedger IN
-              </span>
+              </div>
+            </button>
+
+            {/* Workspace Switcher: My Real Desk vs Demo Preview */}
+            <div className="hidden items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 sm:flex dark:border-[#1E2430] dark:bg-[#0D1017]">
+              <button
+                type="button"
+                onClick={() => onWorkspaceModeChange("REAL")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  workspaceMode === "REAL" && user
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-[#181D27] dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    workspaceMode === "REAL" && user
+                      ? "bg-emerald-500 dark:bg-[#00D09C]"
+                      : "bg-slate-400 dark:bg-slate-600"
+                  }`}
+                />
+                <span>My Real Desk</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onWorkspaceModeChange("DEMO")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  workspaceMode === "DEMO" || !user
+                    ? "bg-white text-amber-700 shadow-sm dark:bg-[#181D27] dark:text-amber-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    workspaceMode === "DEMO" || !user
+                      ? "bg-amber-500 dark:bg-amber-400"
+                      : "bg-slate-400 dark:bg-slate-600"
+                  }`}
+                />
+                <span>Demo Preview</span>
+              </button>
             </div>
-          </button>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -164,7 +208,7 @@ export function HeaderBar({
                 {userInitial}
               </div>
 
-              {isDemoMode ? (
+              {!user ? (
                 <button
                   onClick={onOpenAuthScreen}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-emerald-400 hover:text-slate-950 dark:border-[#242A37] dark:bg-[#131720] dark:text-slate-200 dark:hover:border-[#00D09C]/40 dark:hover:text-white"
@@ -183,6 +227,34 @@ export function HeaderBar({
                 </button>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Mobile Workspace Switcher */}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 py-1.5 sm:hidden dark:border-[#161B24]">
+          <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-[#1E2430] dark:bg-[#0D1017]">
+            <button
+              type="button"
+              onClick={() => onWorkspaceModeChange("REAL")}
+              className={`rounded-md py-1 text-xs font-medium transition ${
+                workspaceMode === "REAL" && user
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#181D27] dark:text-white"
+                  : "text-slate-600 dark:text-slate-400"
+              }`}
+            >
+              My Real Desk
+            </button>
+            <button
+              type="button"
+              onClick={() => onWorkspaceModeChange("DEMO")}
+              className={`rounded-md py-1 text-xs font-medium transition ${
+                workspaceMode === "DEMO" || !user
+                  ? "bg-white text-amber-700 shadow-sm dark:bg-[#181D27] dark:text-amber-300"
+                  : "text-slate-600 dark:text-slate-400"
+              }`}
+            >
+              Demo Preview
+            </button>
           </div>
         </div>
 
