@@ -40,11 +40,22 @@ create table if not exists public.ledger_entries (
   gross_amount numeric(12,2) not null default 0,
   charges numeric(12,2) not null default 0,
   net_amount numeric(12,2) not null default 0,
+  margin_used numeric(12,2) not null default 0,
+  strategy text,
+  tax_breakdown jsonb,
   notes text,
   tags text[] not null default '{}',
   external_ref text,
   created_at timestamptz not null default now()
 );
+
+-- Safe idempotent column additions for existing databases
+alter table public.ledger_entries
+  add column if not exists margin_used numeric(12,2) not null default 0;
+alter table public.ledger_entries
+  add column if not exists strategy text;
+alter table public.ledger_entries
+  add column if not exists tax_breakdown jsonb;
 
 create index if not exists ledger_entries_user_date_idx
   on public.ledger_entries (user_id, entry_date asc, created_at asc);

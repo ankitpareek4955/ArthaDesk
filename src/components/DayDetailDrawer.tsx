@@ -11,13 +11,14 @@ import {
 } from "lucide-react";
 import {
   SEGMENTS,
+  STRATEGY_PRESETS,
   type BrokerAccount,
   type DailyCellSummary,
   type EnrichedLedgerEntry,
   type EntryType,
 } from "../types/trading";
 import type { NewEntryInput } from "../hooks/useTradeLedger";
-import { formatDateIN, formatINR } from "../utils/formatters";
+import { formatDateIN, formatINR, formatPct } from "../utils/formatters";
 import { estimateGrowwCharges } from "../utils/growwCharges";
 import {
   PRELOADED_NSE_HOLIDAYS,
@@ -42,6 +43,8 @@ interface DayDetailDrawerProps {
   onToggleHoliday: (date: string, name: string) => Promise<void>;
 }
 
+const CUSTOM_OPTION = "__CUSTOM__";
+
 export function DayDetailDrawer({
   isOpen,
   date,
@@ -60,8 +63,14 @@ export function DayDetailDrawer({
   const [brokerId, setBrokerId] = useState<string>(primaryBrokerId);
   const [segment, setSegment] = useState<string>(SEGMENTS[0]);
   const [grossPnl, setGrossPnl] = useState<string>("");
+  const [marginUsed, setMarginUsed] = useState<string>("");
+  const [strategySelect, setStrategySelect] = useState<string>(
+    STRATEGY_PRESETS[0],
+  );
+  const [customStrategy, setCustomStrategy] = useState<string>("");
+
   const [charges, setCharges] = useState<string>("0");
-  const [autoGrowwCharges, setAutoGrowwCharges] = useState<boolean>(true);
+  const [autoIndianTaxes, setAutoIndianTaxes] = useState<boolean>(true);
   const [turnoverOverride, setTurnoverOverride] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
   const [tagsInput, setTagsInput] = useState<string>("");
@@ -85,8 +94,25 @@ export function DayDetailDrawer({
         setTab("TRADE");
         setSegment(editingEntry.segment || SEGMENTS[0]);
         setGrossPnl(String(editingEntry.gross_amount));
+        setMarginUsed(
+          editingEntry.margin_used > 0 ? String(editingEntry.margin_used) : "",
+        );
+        const existingStrat = editingEntry.strategy ?? "";
+        if (
+          existingStrat &&
+          (STRATEGY_PRESETS as readonly string[]).includes(existingStrat)
+        ) {
+          setStrategySelect(existingStrat);
+          setCustomStrategy("");
+        } else if (existingStrat) {
+          setStrategySelect(CUSTOM_OPTION);
+          setCustomStrategy(existingStrat);
+        } else {
+          setStrategySelect("");
+          setCustomStrategy("");
+        }
         setCharges(String(editingEntry.charges));
-        setAutoGrowwCharges(false);
+        setAutoIndianTaxes(false);
         setNotes(editingEntry.notes ?? "");
         setTagsInput((editingEntry.tags ?? []).join(", "));
       } else if (
@@ -108,8 +134,11 @@ export function DayDetailDrawer({
     setBrokerId(primaryBrokerId);
     setSegment(SEGMENTS[0]);
     setGrossPnl("");
+    setMarginUsed("");
+    setStrategySelect(STRATEGY_PRESETS[0]);
+    setCustomStrategy("");
     setCharges("0");
-    setAutoGrowwCharges(true);
+    setAutoIndianTaxes(true);
     setTurnoverOverride("");
     setNotes("");
     setTagsInput("");
@@ -119,29 +148,42 @@ export function DayDetailDrawer({
     setHolidayName(
       daySummary?.holidayName ?? lookupPreloadedHoliday(date) ?? "",
     );
-  }, [isOpen, editingEntry, initialTab, primaryBrokerId, date, daySummary?.holidayName]);
+  }, [
+    isOpen,
+    editingEntry,
+    initialTab,
+    primaryBrokerId,
+    date,
+    daySummary?.holidayName,
+  ]);
 
-  const selectedBroker = brokers.find((b) => b.id === brokerId);
-  const isGrowwSelected = selectedBroker?.broker_name === "Groww";
-
-  const chargeEstimate = useMemo(() => {
+  const taxEstimate = useMemo(() => {
     const gross = Number(grossPnl) || 0;
+    const margin = Number(marginUsed) || undefined;
     const turnover = Number(turnoverOverride) || undefined;
     return estimateGrowwCharges({
       segment,
       grossPnl: gross,
+      marginUsed: margin,
       turnoverOverride: turnover,
     });
-  }, [segment, grossPnl, turnoverOverride]);
+  }, [segment, grossPnl, marginUsed, turnoverOverride]);
 
   const effectiveCharges =
-    tab === "TRADE" && autoGrowwCharges
-      ? chargeEstimate.total
+    tab === "TRADE" && autoIndianTaxes
+      ? taxEstimate.total
       : Math.abs(Number(charges) || 0);
 
-  const previewNetPnl = Number(
-    ((Number(grossPnl) || 0) - effectiveCharges).toFixed(2),
-  );
+  const grossNum = Number(grossPnl) || 0;
+  const previewNetAfterTax = Number((grossNum - effectiveCharges).toFixed(2));
+  const marginNum = Math.max(0, Number(marginUsed) || 0);
+  const liveTradeRoiPct =
+    marginNum > 0 ? (previewNetAfterTax / marginNum) * 100 : null;
+
+  const resolvedStrategy =
+    strategySelect === CUSTOM_OPTION
+      ? customStrategy.trim()
+      : strategySelect.trim();
 
   const existingHolidayEntry = useMemo(
     () =>
@@ -152,8 +194,8 @@ export function DayDetailDrawer({
   if (!isOpen) return null;
 
   const handleSaveTrade = async (keepOpen: boolean) => {
-    const grossNum = Number(grossPnl);
-    if (!Number.isFinite(grossNum) || grossPnl.trim() === "") return;
+    const parsedGross = Number(grossPnl);
+    if (!Number.isFinite(parsedGross) || grossPnl.trim() === "") return;
 
     setSaving(true);
     try {
@@ -168,8 +210,22 @@ export function DayDetailDrawer({
           entry_date: date,
           entry_type: "TRADE",
           segment,
-          gross_amount: grossNum,
+          gross_amount: parsedGross,
           charges: effectiveCharges,
+          margin_used: marginNum,
+          strategy: resolvedStrategy || null,
+          tax_breakdown: autoIndianTaxes
+            ? taxEstimate
+            : {
+                brokerage: 0,
+                stt: 0,
+                exchangeTxn: 0,
+                sebi: 0,
+                stampDuty: 0,
+                gst: 0,
+                govtTaxesTotal: effectiveCharges,
+                total: effectiveCharges,
+              },
           notes: notes.trim() || `${segment} trade`,
           tags,
         },
@@ -203,6 +259,8 @@ export function DayDetailDrawer({
           segment: null,
           gross_amount: amt,
           charges: 0,
+          margin_used: 0,
+          strategy: null,
           notes:
             capitalNotes.trim() ||
             (capitalType === "DEPOSIT"
@@ -346,7 +404,8 @@ export function DayDetailDrawer({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Segment, Gross P&L, Margin Used */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Segment
@@ -354,7 +413,7 @@ export function DayDetailDrawer({
                   <select
                     value={segment}
                     onChange={(e) => setSegment(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
                   >
                     {SEGMENTS.map((s) => (
                       <option key={s} value={s}>
@@ -377,28 +436,105 @@ export function DayDetailDrawer({
                     className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
                   />
                 </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Margin Used (₹)
+                    </label>
+                    {liveTradeRoiPct !== null && (
+                      <span
+                        className={`font-num text-[10px] font-semibold ${
+                          liveTradeRoiPct >= 0
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {formatPct(liveTradeRoiPct)}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={marginUsed}
+                    onChange={(e) => setMarginUsed(e.target.value)}
+                    placeholder="e.g. 10000"
+                    className="font-num w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                  />
+                </div>
               </div>
 
+              {/* Strategy Selector + Custom Strategy */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Trade Strategy
+                  </label>
+                  <select
+                    value={strategySelect}
+                    onChange={(e) => setStrategySelect(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                  >
+                    <option value="">No Strategy</option>
+                    {STRATEGY_PRESETS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_OPTION}>+ Custom Strategy...</option>
+                  </select>
+                </div>
+
+                {strategySelect === CUSTOM_OPTION ? (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Custom Strategy Name
+                    </label>
+                    <input
+                      type="text"
+                      value={customStrategy}
+                      onChange={(e) => setCustomStrategy(e.target.value)}
+                      placeholder="e.g. Opening 5-min Pin Bar"
+                      className="w-full rounded-lg border border-emerald-400 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none dark:border-[#00D09C]/50 dark:bg-[#090B0F] dark:text-white"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Tags
+                    </label>
+                    <input
+                      type="text"
+                      value={tagsInput}
+                      onChange={(e) => setTagsInput(e.target.value)}
+                      placeholder="expiry, a-setup"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Indian Taxes & Brokerage Helper Receipt */}
               <div className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 dark:border-[#1C212C] dark:bg-[#0B0E14]">
                 <div className="flex items-center justify-between gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
                     <input
                       type="checkbox"
-                      checked={autoGrowwCharges}
-                      onChange={(e) => setAutoGrowwCharges(e.target.checked)}
+                      checked={autoIndianTaxes}
+                      onChange={(e) => setAutoIndianTaxes(e.target.checked)}
                       className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-[#090B0F] dark:text-[#00D09C]"
                     />
                     <Calculator className="h-3.5 w-3.5 text-emerald-600 dark:text-[#00D09C]" />
-                    <span>
-                      Auto-estimate {isGrowwSelected ? "Groww" : "Standard"} Fees
-                    </span>
+                    <span>Auto-Calculate Indian Taxes &amp; Brokerage</span>
                   </label>
                   <span className="font-num text-xs font-semibold text-amber-700 dark:text-amber-300">
                     -{formatINR(effectiveCharges)}
                   </span>
                 </div>
 
-                {autoGrowwCharges ? (
+                {autoIndianTaxes ? (
                   <div className="space-y-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-[#191E28] dark:text-slate-400">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>Turnover override (₹):</span>
@@ -406,23 +542,40 @@ export function DayDetailDrawer({
                         type="number"
                         value={turnoverOverride}
                         onChange={(e) => setTurnoverOverride(e.target.value)}
-                        placeholder={`Auto (~${formatINR(chargeEstimate.assumedTurnover, { compact: true })})`}
+                        placeholder={`Auto (~${formatINR(taxEstimate.assumedTurnover, { compact: true })})`}
                         className="font-num w-36 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] text-slate-800 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-slate-200 dark:focus:border-[#00D09C]/60"
                       />
                     </div>
                     <div className="font-num grid grid-cols-3 gap-1.5 text-[10px] text-slate-500 sm:grid-cols-6">
-                      <div>Brok: ₹{chargeEstimate.brokerage}</div>
-                      <div>STT: ₹{chargeEstimate.stt}</div>
-                      <div>Txn: ₹{chargeEstimate.exchangeTxn}</div>
-                      <div>SEBI: ₹{chargeEstimate.sebi}</div>
-                      <div>Stamp: ₹{chargeEstimate.stampDuty}</div>
-                      <div>GST: ₹{chargeEstimate.gst}</div>
+                      <div>Brok: ₹{taxEstimate.brokerage}</div>
+                      <div>STT: ₹{taxEstimate.stt}</div>
+                      <div>Txn: ₹{taxEstimate.exchangeTxn}</div>
+                      <div>SEBI: ₹{taxEstimate.sebi}</div>
+                      <div>Stamp: ₹{taxEstimate.stampDuty}</div>
+                      <div>GST: ₹{taxEstimate.gst}</div>
+                    </div>
+                    <div className="font-num flex flex-wrap items-center gap-1.5 rounded-md bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600 dark:bg-[#10131A] dark:text-slate-300">
+                      <span>{formatINR(grossNum, { showSign: true })}</span>
+                      <span>−</span>
+                      <span>Brok ₹{taxEstimate.brokerage}</span>
+                      <span>−</span>
+                      <span>Govt Taxes ₹{taxEstimate.govtTaxesTotal}</span>
+                      <span>=</span>
+                      <strong
+                        className={
+                          previewNetAfterTax >= 0
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-red-600 dark:text-red-400"
+                        }
+                      >
+                        {formatINR(previewNetAfterTax, { showSign: true })}
+                      </strong>
                     </div>
                   </div>
                 ) : (
                   <div>
                     <label className="mb-1 block text-[11px] text-slate-500 dark:text-slate-400">
-                      Exact Brokerage &amp; Taxes (₹)
+                      Exact Brokerage &amp; Govt Taxes (₹)
                     </label>
                     <input
                       type="number"
@@ -436,46 +589,32 @@ export function DayDetailDrawer({
                 )}
 
                 <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#191E28]">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    Net Impact
+                  <span className="font-medium text-slate-600 dark:text-slate-300">
+                    Net Amount Won After Taxes
                   </span>
                   <span
-                    className={`font-num font-semibold ${
-                      previewNetPnl >= 0
+                    className={`font-num text-sm font-bold ${
+                      previewNetAfterTax >= 0
                         ? "text-emerald-600 dark:text-[#00D09C]"
                         : "text-red-600 dark:text-red-400"
                     }`}
                   >
-                    {formatINR(previewNetPnl, { showSign: true })}
+                    {formatINR(previewNetAfterTax, { showSign: true })}
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Notes / Setup
-                  </label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="NIFTY 25500 CE ORB"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Tags
-                  </label>
-                  <input
-                    type="text"
-                    value={tagsInput}
-                    onChange={(e) => setTagsInput(e.target.value)}
-                    placeholder="orb, expiry"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
-                  />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Notes / Setup
+                </label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="NIFTY 26000 CE breakout"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
+                />
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -676,6 +815,11 @@ export function DayDetailDrawer({
                         <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 ring-1 ring-slate-200 dark:bg-[#171B24] dark:text-slate-300 dark:ring-0">
                           {item.segment || item.entry_type}
                         </span>
+                        {item.strategy && (
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                            {item.strategy}
+                          </span>
+                        )}
                       </div>
                       <p className="truncate text-slate-700 dark:text-slate-300">
                         {item.notes || "—"}
@@ -702,9 +846,17 @@ export function DayDetailDrawer({
                             ? `-${formatINR(item.net_amount)}`
                             : formatINR(item.net_amount, { showSign: true })}
                         </p>
-                        {item.charges > 0 && (
+                        {(item.charges > 0 || item.margin_used > 0) && (
                           <p className="text-[10px] text-slate-500">
-                            Fees -{formatINR(item.charges)}
+                            {item.margin_used > 0
+                              ? `Cap ${formatINR(item.margin_used, { compact: true })}`
+                              : ""}
+                            {item.margin_used > 0 && item.charges > 0
+                              ? " · "
+                              : ""}
+                            {item.charges > 0
+                              ? `Tax -${formatINR(item.charges)}`
+                              : ""}
                           </p>
                         )}
                       </div>

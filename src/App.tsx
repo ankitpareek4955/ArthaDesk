@@ -32,6 +32,7 @@ import {
   buildEquityCurve,
   buildMonthlyPnl,
   buildSegmentContribution,
+  buildStrategyPerformance,
   computeBrokerStats,
   computeKpiSummary,
   enrichLedgerEntries,
@@ -132,6 +133,11 @@ export function App() {
 
   const segmentBreakdown = useMemo(
     () => buildSegmentContribution(enrichedEntries, activeFilter),
+    [enrichedEntries, activeFilter],
+  );
+
+  const strategyPerformance = useMemo(
+    () => buildStrategyPerformance(enrichedEntries, activeFilter),
     [enrichedEntries, activeFilter],
   );
 
@@ -402,6 +408,7 @@ export function App() {
               equityCurve={equityCurve}
               monthlyPnl={monthlyPnl}
               segmentBreakdown={segmentBreakdown}
+              strategyPerformance={strategyPerformance}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
             />
@@ -442,6 +449,7 @@ export function App() {
               equityCurve={equityCurve}
               monthlyPnl={monthlyPnl}
               segmentBreakdown={segmentBreakdown}
+              strategyPerformance={strategyPerformance}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
             />

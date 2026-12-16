@@ -18,6 +18,7 @@ import {
   type LedgerEntry,
   type ParsedImportRow,
   type SegmentType,
+  type TaxBreakdown,
 } from "../types/trading";
 import { sortBrokersGrowwFirst } from "../utils/ledgerAnalytics";
 
@@ -40,14 +41,63 @@ function normalizeBrokerRows(rows: BrokerAccount[]): BrokerAccount[] {
   );
 }
 
+function isMissingColumnError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const obj = err as { code?: string; message?: string };
+  return (
+    obj.code === "PGRST204" ||
+    obj.code === "42703" ||
+    (typeof obj.message === "string" &&
+      (obj.message.includes("margin_used") ||
+        obj.message.includes("strategy") ||
+        obj.message.includes("tax_breakdown")) &&
+      obj.message.includes("column"))
+  );
+}
+
+function encodeMetaTags(
+  baseTags: string[],
+  marginUsed: number,
+  strategy: string | null,
+): string[] {
+  const clean = baseTags.filter(
+    (t) => !t.startsWith("__margin:") && !t.startsWith("__strategy:"),
+  );
+  if (marginUsed > 0) clean.push(`__margin:${marginUsed}`);
+  if (strategy) clean.push(`__strategy:${strategy}`);
+  return clean;
+}
+
 function normalizeEntryRows(rows: LedgerEntry[]): LedgerEntry[] {
-  return rows.map((e) => ({
-    ...e,
-    gross_amount: Number(e.gross_amount ?? 0),
-    charges: Number(e.charges ?? 0),
-    net_amount: Number(e.net_amount ?? 0),
-    tags: Array.isArray(e.tags) ? e.tags : [],
-  }));
+  return rows.map((e) => {
+    const rawTags = Array.isArray(e.tags) ? e.tags : [];
+    let marginFromTag = 0;
+    let strategyFromTag: string | null = null;
+    const visibleTags: string[] = [];
+
+    for (const t of rawTags) {
+      if (t.startsWith("__margin:")) {
+        const parsed = Number(t.slice(9));
+        if (Number.isFinite(parsed)) marginFromTag = parsed;
+      } else if (t.startsWith("__strategy:")) {
+        strategyFromTag = t.slice(11) || null;
+      } else {
+        visibleTags.push(t);
+      }
+    }
+
+    const dbMargin = Number(e.margin_used ?? 0);
+    return {
+      ...e,
+      gross_amount: Number(e.gross_amount ?? 0),
+      charges: Number(e.charges ?? 0),
+      net_amount: Number(e.net_amount ?? 0),
+      margin_used: dbMargin > 0 ? dbMargin : marginFromTag,
+      strategy: e.strategy ?? strategyFromTag,
+      tax_breakdown: e.tax_breakdown ?? null,
+      tags: visibleTags,
+    };
+  });
 }
 
 function loadDemoState(): StoredDemoState {
@@ -137,6 +187,9 @@ export interface NewEntryInput {
   segment: string | null;
   gross_amount: number;
   charges: number;
+  margin_used?: number;
+  strategy?: string | null;
+  tax_breakdown?: TaxBreakdown | null;
   notes: string;
   tags: string[];
   external_ref?: string | null;
@@ -149,6 +202,7 @@ export interface GrowwSnapshotInput {
   todayRealizedPnl: number | null;
   charges: number;
   segment: SegmentType;
+  strategy?: string | null;
   notes?: string;
   syncBalanceToCashPlusMargin: boolean;
 }
@@ -315,6 +369,9 @@ export function useTradeLedger() {
         input.charges,
       );
 
+      const marginUsed = Number((input.margin_used ?? 0).toFixed(2));
+      const strategy = input.strategy?.trim() || null;
+
       if (workspaceMode === "DEMO" || !supabase || !user) {
         const created: LedgerEntry = {
           id: `demo-${crypto.randomUUID()}`,
@@ -326,6 +383,9 @@ export function useTradeLedger() {
           gross_amount: Number(input.gross_amount.toFixed(2)),
           charges: Number(input.charges.toFixed(2)),
           net_amount,
+          margin_used: marginUsed,
+          strategy,
+          tax_breakdown: input.tax_breakdown ?? null,
           notes: input.notes,
           tags: input.tags,
           external_ref: input.external_ref ?? null,
@@ -336,23 +396,50 @@ export function useTradeLedger() {
         return created;
       }
 
-      const { data, error } = await supabase
+      const fullPayload = {
+        user_id: user.id,
+        broker_id: input.broker_id,
+        entry_date: input.entry_date,
+        entry_type: input.entry_type,
+        segment: input.segment,
+        gross_amount: Number(input.gross_amount.toFixed(2)),
+        charges: Number(input.charges.toFixed(2)),
+        net_amount,
+        margin_used: marginUsed,
+        strategy,
+        tax_breakdown: input.tax_breakdown ?? null,
+        notes: input.notes,
+        tags: input.tags,
+        external_ref: input.external_ref ?? null,
+      };
+
+      let { data, error } = await supabase
         .from("ledger_entries")
-        .insert({
-          user_id: user.id,
-          broker_id: input.broker_id,
-          entry_date: input.entry_date,
-          entry_type: input.entry_type,
-          segment: input.segment,
-          gross_amount: Number(input.gross_amount.toFixed(2)),
-          charges: Number(input.charges.toFixed(2)),
-          net_amount,
-          notes: input.notes,
-          tags: input.tags,
-          external_ref: input.external_ref ?? null,
-        })
+        .insert(fullPayload)
         .select()
         .single();
+
+      if (error && isMissingColumnError(error)) {
+        const fallbackRes = await supabase
+          .from("ledger_entries")
+          .insert({
+            user_id: user.id,
+            broker_id: input.broker_id,
+            entry_date: input.entry_date,
+            entry_type: input.entry_type,
+            segment: input.segment,
+            gross_amount: Number(input.gross_amount.toFixed(2)),
+            charges: Number(input.charges.toFixed(2)),
+            net_amount,
+            notes: input.notes,
+            tags: encodeMetaTags(input.tags, marginUsed, strategy),
+            external_ref: input.external_ref ?? null,
+          })
+          .select()
+          .single();
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
 
       if (error) {
         notify("error", formatSupabaseError(error, "Failed to save entry."));
@@ -375,6 +462,9 @@ export function useTradeLedger() {
         input.charges,
       );
 
+      const marginUsed = Number((input.margin_used ?? 0).toFixed(2));
+      const strategy = input.strategy?.trim() || null;
+
       if (workspaceMode === "DEMO" || !supabase || !user) {
         setDemoEntries((prev) =>
           prev.map((e) =>
@@ -388,6 +478,9 @@ export function useTradeLedger() {
                   gross_amount: Number(input.gross_amount.toFixed(2)),
                   charges: Number(input.charges.toFixed(2)),
                   net_amount,
+                  margin_used: marginUsed,
+                  strategy,
+                  tax_breakdown: input.tax_breakdown ?? e.tax_breakdown ?? null,
                   notes: input.notes,
                   tags: input.tags,
                 }
@@ -398,7 +491,7 @@ export function useTradeLedger() {
         return;
       }
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("ledger_entries")
         .update({
           broker_id: input.broker_id,
@@ -408,6 +501,9 @@ export function useTradeLedger() {
           gross_amount: Number(input.gross_amount.toFixed(2)),
           charges: Number(input.charges.toFixed(2)),
           net_amount,
+          margin_used: marginUsed,
+          strategy,
+          tax_breakdown: input.tax_breakdown ?? null,
           notes: input.notes,
           tags: input.tags,
         })
@@ -415,6 +511,28 @@ export function useTradeLedger() {
         .eq("user_id", user.id)
         .select()
         .single();
+
+      if (error && isMissingColumnError(error)) {
+        const fallbackRes = await supabase
+          .from("ledger_entries")
+          .update({
+            broker_id: input.broker_id,
+            entry_date: input.entry_date,
+            entry_type: input.entry_type,
+            segment: input.segment,
+            gross_amount: Number(input.gross_amount.toFixed(2)),
+            charges: Number(input.charges.toFixed(2)),
+            net_amount,
+            notes: input.notes,
+            tags: encodeMetaTags(input.tags, marginUsed, strategy),
+          })
+          .eq("id", id)
+          .eq("user_id", user.id)
+          .select()
+          .single();
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
 
       if (error) {
         notify("error", formatSupabaseError(error, "Failed to update entry."));
@@ -503,6 +621,8 @@ export function useTradeLedger() {
           gross_amount: Number(r.gross_amount.toFixed(2)),
           charges: Number(Math.abs(r.charges).toFixed(2)),
           net_amount: Number(r.net_amount.toFixed(2)),
+          margin_used: Number((r.margin_used ?? 0).toFixed(2)),
+          strategy: r.strategy?.trim() || null,
           notes: r.notes,
           tags: Array.isArray(r.tags) ? r.tags : [],
           external_ref: r.external_ref,
@@ -555,18 +675,55 @@ export function useTradeLedger() {
       );
       const batchRefSet = new Set<string>();
 
-      const payload = nonDuplicates
-        .map((r) => {
+      const validRows = nonDuplicates.filter((r) => {
+        const targetBrokerId =
+          liveBrokerByName.get(r.broker_name) ?? growwFallbackId;
+        const refKey = r.external_ref
+          ? `${targetBrokerId}|${r.external_ref}`
+          : null;
+        if (refKey && (existingRefSet.has(refKey) || batchRefSet.has(refKey))) {
+          return false;
+        }
+        if (refKey) batchRefSet.add(refKey);
+        return true;
+      });
+
+      if (validRows.length === 0) {
+        notify("info", "All parsed rows already exist in My Real Desk.");
+        return 0;
+      }
+
+      const payload = validRows.map((r) => {
+        const targetBrokerId =
+          liveBrokerByName.get(r.broker_name) ?? growwFallbackId;
+        return {
+          user_id: activeUserId,
+          broker_id: targetBrokerId,
+          entry_date: r.entry_date,
+          entry_type: r.entry_type,
+          segment: r.segment ?? null,
+          gross_amount: Number(r.gross_amount.toFixed(2)),
+          charges: Number(Math.abs(r.charges).toFixed(2)),
+          net_amount: Number(r.net_amount.toFixed(2)),
+          margin_used: Number((r.margin_used ?? 0).toFixed(2)),
+          strategy: r.strategy?.trim() || null,
+          notes: r.notes || null,
+          tags: Array.isArray(r.tags) ? r.tags : [],
+          external_ref: r.external_ref || null,
+        };
+      });
+
+      let { data, error } = await supabase
+        .from("ledger_entries")
+        .insert(payload)
+        .select();
+
+      if (error && isMissingColumnError(error)) {
+        const fallbackPayload = validRows.map((r) => {
           const targetBrokerId =
             liveBrokerByName.get(r.broker_name) ?? growwFallbackId;
-          const refKey = r.external_ref
-            ? `${targetBrokerId}|${r.external_ref}`
-            : null;
-          if (refKey && (existingRefSet.has(refKey) || batchRefSet.has(refKey))) {
-            return null;
-          }
-          if (refKey) batchRefSet.add(refKey);
-
+          const m = Number((r.margin_used ?? 0).toFixed(2));
+          const s = r.strategy?.trim() || null;
           return {
             user_id: activeUserId,
             broker_id: targetBrokerId,
@@ -577,21 +734,17 @@ export function useTradeLedger() {
             charges: Number(Math.abs(r.charges).toFixed(2)),
             net_amount: Number(r.net_amount.toFixed(2)),
             notes: r.notes || null,
-            tags: Array.isArray(r.tags) ? r.tags : [],
+            tags: encodeMetaTags(Array.isArray(r.tags) ? r.tags : [], m, s),
             external_ref: r.external_ref || null,
           };
-        })
-        .filter((row): row is NonNullable<typeof row> => row !== null);
-
-      if (payload.length === 0) {
-        notify("info", "All parsed rows already exist in My Real Desk.");
-        return 0;
+        });
+        const fallbackRes = await supabase
+          .from("ledger_entries")
+          .insert(fallbackPayload)
+          .select();
+        data = fallbackRes.data;
+        error = fallbackRes.error;
       }
-
-      const { data, error } = await supabase
-        .from("ledger_entries")
-        .insert(payload)
-        .select();
 
       if (error) {
         console.error("Supabase ledger_entries bulk insert error:", error);
@@ -662,6 +815,8 @@ export function useTradeLedger() {
           segment: input.segment,
           gross_amount: input.todayRealizedPnl,
           charges: Math.max(0, input.charges),
+          margin_used: input.marginUsed ?? 0,
+          strategy: input.strategy?.trim() || null,
           notes: input.notes?.trim() || `Groww Daily Snapshot (${input.segment})`,
           tags: ["groww-snapshot"],
           external_ref: `groww_snapshot_${input.date}_${Date.now()}`,

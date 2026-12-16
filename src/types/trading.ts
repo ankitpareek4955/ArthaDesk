@@ -28,6 +28,28 @@ export const SEGMENTS: SegmentType[] = [
   "Equity Delivery",
 ];
 
+export const STRATEGY_PRESETS = [
+  "ORB Breakout",
+  "VWAP Rejection",
+  "EMA Crossover",
+  "Support / Resistance",
+  "Expiry Gamma / Straddle",
+  "Momentum Scalp",
+  "Trend Continuation",
+] as const;
+
+export interface TaxBreakdown {
+  brokerage: number;
+  stt: number;
+  exchangeTxn: number;
+  sebi: number;
+  stampDuty: number;
+  gst: number;
+  govtTaxesTotal: number;
+  total: number;
+  assumedTurnover?: number;
+}
+
 export interface BrokerAccount {
   id: string;
   user_id: string;
@@ -48,6 +70,9 @@ export interface LedgerEntry {
   gross_amount: number;
   charges: number;
   net_amount: number;
+  margin_used?: number;
+  strategy?: string | null;
+  tax_breakdown?: TaxBreakdown | null;
   notes: string | null;
   tags: string[];
   external_ref?: string | null;
@@ -56,6 +81,9 @@ export interface LedgerEntry {
 
 export interface EnrichedLedgerEntry extends LedgerEntry {
   broker_name: BrokerName;
+  margin_used: number;
+  strategy: string | null;
+  trade_roi_pct: number | null;
   broker_running_balance: number;
   combined_total_balance: number;
 }
@@ -84,9 +112,14 @@ export interface BrokerStats {
 
 export interface KpiSummary {
   currentTotalBalance: number;
+  tradingCapital: number;
+  availableFreeCash: number;
   netDepositedCapital: number;
   totalDeposits: number;
   totalWithdrawals: number;
+  totalMarginUsed: number;
+  avgMarginPerTrade: number;
+  returnOnMarginPct: number;
   grossTradingPnl: number;
   totalCharges: number;
   netTradingPnl: number;
@@ -98,6 +131,7 @@ export interface KpiSummary {
   avgWin: number;
   avgLoss: number;
   todayNetPnl: number;
+  tradeCount: number;
 }
 
 export interface DailyCellSummary {
@@ -145,6 +179,19 @@ export interface SegmentContributionPoint {
   winRatePct: number;
 }
 
+export interface StrategyPerformancePoint {
+  strategy: string;
+  trades: number;
+  winTrades: number;
+  lossTrades: number;
+  winRatePct: number;
+  totalMarginUsed: number;
+  grossPnl: number;
+  totalCharges: number;
+  netWonAfterTax: number;
+  roiPct: number;
+}
+
 export interface ParsedImportRow {
   entry_date: string;
   broker_name: BrokerName;
@@ -157,6 +204,8 @@ export interface ParsedImportRow {
   gross_amount: number;
   charges: number;
   net_amount: number;
+  margin_used: number;
+  strategy: string;
   notes: string;
   tags: string[];
   external_ref: string;

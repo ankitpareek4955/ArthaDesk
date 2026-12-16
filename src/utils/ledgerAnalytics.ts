@@ -11,6 +11,7 @@ import {
   type LedgerEntry,
   type MonthlyPnlPoint,
   type SegmentContributionPoint,
+  type StrategyPerformancePoint,
 } from "../types/trading";
 import { formatDateIN, getTodayIST } from "./formatters";
 import { lookupPreloadedHoliday } from "./nseHolidays";
@@ -79,9 +80,19 @@ export function enrichLedgerEntries(
     runningByBroker.set(entry.broker_id, nextBrokerBal);
     combinedRunning = round2(combinedRunning + impact);
 
+    const marginUsed = round2(Number(entry.margin_used ?? 0));
+    const strategy = entry.strategy ?? null;
+    const tradeRoiPct =
+      entry.entry_type === "TRADE" && marginUsed > 0
+        ? round2((entry.net_amount / marginUsed) * 100)
+        : null;
+
     return {
       ...entry,
       broker_name: brokerName,
+      margin_used: marginUsed,
+      strategy,
+      trade_roi_pct: tradeRoiPct,
       broker_running_balance: nextBrokerBal,
       combined_total_balance: combinedRunning,
     };
@@ -197,6 +208,9 @@ export function computeKpiSummary(
   let totalCharges = 0;
   let netTradingPnl = 0;
   let todayNetPnl = 0;
+  let totalMarginUsed = 0;
+  let tradesWithMargin = 0;
+  let tradeCount = 0;
 
   const holidayDates = new Set<string>(
     entries
@@ -215,6 +229,12 @@ export function computeKpiSummary(
       grossTradingPnl += e.gross_amount;
       totalCharges += e.charges;
       netTradingPnl += e.net_amount;
+      tradeCount += 1;
+      const m = Number(e.margin_used ?? 0);
+      if (m > 0) {
+        totalMarginUsed += m;
+        tradesWithMargin += 1;
+      }
       dayMap.set(e.entry_date, (dayMap.get(e.entry_date) ?? 0) + e.net_amount);
       if (e.entry_date === today) {
         todayNetPnl += e.net_amount;
@@ -228,7 +248,6 @@ export function computeKpiSummary(
   let sumLosses = 0;
 
   for (const [date, dayNet] of dayMap.entries()) {
-    // Exclude holidays unless trades were explicitly logged, or follow spec: exclude holiday days if 0 net
     if (holidayDates.has(date) && dayNet === 0) continue;
     if (dayNet > 0) {
       winDays += 1;
@@ -240,15 +259,50 @@ export function computeKpiSummary(
   }
 
   const netDepositedCapital = round2(totalDeposits - totalWithdrawals);
-  const currentTotalBalance = round2(netDepositedCapital + netTradingPnl);
+  const activeBrokerMargin = round2(
+    targetBrokers.reduce((sum, b) => sum + Number(b.margin_utilized || 0), 0),
+  );
+  const effectiveMarginDeployed =
+    totalMarginUsed > 0 ? round2(totalMarginUsed) : activeBrokerMargin;
+  const avgMarginPerTrade =
+    tradesWithMargin > 0
+      ? round2(totalMarginUsed / tradesWithMargin)
+      : tradeCount > 0 && effectiveMarginDeployed > 0
+      ? round2(effectiveMarginDeployed / tradeCount)
+      : 0;
+
+  // Fallback to active broker margin/capital if no explicit deposit entry exists yet
+  const tradingCapital =
+    netDepositedCapital > 0
+      ? netDepositedCapital
+      : activeBrokerMargin > 0
+      ? activeBrokerMargin
+      : round2(totalMarginUsed);
+
+  const currentTotalBalance = round2(
+    (netDepositedCapital > 0 ? netDepositedCapital : activeBrokerMargin) +
+      netTradingPnl,
+  );
+  const availableFreeCash = round2(
+    Math.max(0, currentTotalBalance - activeBrokerMargin),
+  );
   const tradingDays = winDays + lossDays;
-  const roiBase = netDepositedCapital > 0 ? netDepositedCapital : totalDeposits;
+  const roiBase = tradingCapital > 0 ? tradingCapital : totalDeposits;
+  const returnOnMarginPct =
+    effectiveMarginDeployed > 0
+      ? round2((netTradingPnl / effectiveMarginDeployed) * 100)
+      : 0;
 
   return {
     currentTotalBalance,
+    tradingCapital,
+    availableFreeCash,
     netDepositedCapital,
     totalDeposits: round2(totalDeposits),
     totalWithdrawals: round2(totalWithdrawals),
+    totalMarginUsed: effectiveMarginDeployed,
+    avgMarginPerTrade,
+    returnOnMarginPct,
     grossTradingPnl: round2(grossTradingPnl),
     totalCharges: round2(totalCharges),
     netTradingPnl: round2(netTradingPnl),
@@ -260,6 +314,7 @@ export function computeKpiSummary(
     avgWin: winDays > 0 ? round2(sumWins / winDays) : 0,
     avgLoss: lossDays > 0 ? round2(sumLosses / lossDays) : 0,
     todayNetPnl: round2(todayNetPnl),
+    tradeCount,
   };
 }
 
@@ -471,4 +526,59 @@ export function buildSegmentContribution(
       winRatePct: s.trades > 0 ? round2((s.winTrades / s.trades) * 100) : 0,
     }))
     .sort((a, b) => Math.abs(b.netPnl) - Math.abs(a.netPnl));
+}
+
+export function buildStrategyPerformance(
+  enrichedEntries: EnrichedLedgerEntry[],
+  filter: BrokerFilter,
+): StrategyPerformancePoint[] {
+  const map = new Map<
+    string,
+    {
+      trades: number;
+      winTrades: number;
+      lossTrades: number;
+      totalMarginUsed: number;
+      grossPnl: number;
+      totalCharges: number;
+      netWonAfterTax: number;
+    }
+  >();
+
+  for (const e of enrichedEntries) {
+    if (e.entry_type !== "TRADE") continue;
+    if (filter !== "ALL" && e.broker_name !== filter) continue;
+
+    const strat = e.strategy?.trim() || "Untagged";
+    const cur = map.get(strat) ?? {
+      trades: 0,
+      winTrades: 0,
+      lossTrades: 0,
+      totalMarginUsed: 0,
+      grossPnl: 0,
+      totalCharges: 0,
+      netWonAfterTax: 0,
+    };
+
+    cur.trades += 1;
+    if (e.net_amount > 0) cur.winTrades += 1;
+    else if (e.net_amount < 0) cur.lossTrades += 1;
+    cur.totalMarginUsed = round2(cur.totalMarginUsed + Number(e.margin_used ?? 0));
+    cur.grossPnl = round2(cur.grossPnl + e.gross_amount);
+    cur.totalCharges = round2(cur.totalCharges + e.charges);
+    cur.netWonAfterTax = round2(cur.netWonAfterTax + e.net_amount);
+    map.set(strat, cur);
+  }
+
+  return Array.from(map.entries())
+    .map(([strategy, s]) => ({
+      strategy,
+      ...s,
+      winRatePct: s.trades > 0 ? round2((s.winTrades / s.trades) * 100) : 0,
+      roiPct:
+        s.totalMarginUsed > 0
+          ? round2((s.netWonAfterTax / s.totalMarginUsed) * 100)
+          : 0,
+    }))
+    .sort((a, b) => b.netWonAfterTax - a.netWonAfterTax);
 }

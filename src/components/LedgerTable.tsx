@@ -3,11 +3,12 @@ import { ArrowDownUp, Edit2, Search, Trash2 } from "lucide-react";
 import {
   BROKER_ORDER,
   SEGMENTS,
+  STRATEGY_PRESETS,
   type BrokerFilter,
   type EnrichedLedgerEntry,
   type EntryType,
 } from "../types/trading";
-import { formatDateIN, formatINR } from "../utils/formatters";
+import { formatDateIN, formatINR, formatPct } from "../utils/formatters";
 import { getEntrySignedImpact } from "../utils/ledgerAnalytics";
 import { BrokerBadge } from "./BrokerBadge";
 
@@ -39,9 +40,18 @@ export function LedgerTable({
   const [brokerOverride, setBrokerOverride] = useState<string>("SYNC");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [segmentFilter, setSegmentFilter] = useState<string>("ALL");
+  const [strategyFilter, setStrategyFilter] = useState<string>("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [newestFirst, setNewestFirst] = useState(true);
+
+  const strategyOptions = useMemo(() => {
+    const set = new Set<string>(STRATEGY_PRESETS);
+    for (const e of enrichedEntries) {
+      if (e.strategy?.trim()) set.add(e.strategy.trim());
+    }
+    return Array.from(set);
+  }, [enrichedEntries]);
 
   const effectiveBrokerFilter =
     brokerOverride === "SYNC" ? activeFilter : brokerOverride;
@@ -57,10 +67,15 @@ export function LedgerTable({
       }
       if (typeFilter !== "ALL" && e.entry_type !== typeFilter) return false;
       if (segmentFilter !== "ALL" && e.segment !== segmentFilter) return false;
+      if (strategyFilter === "UNTAGGED") {
+        if (e.strategy?.trim()) return false;
+      } else if (strategyFilter !== "ALL") {
+        if ((e.strategy ?? "").trim() !== strategyFilter) return false;
+      }
       if (dateFrom && e.entry_date < dateFrom) return false;
       if (dateTo && e.entry_date > dateTo) return false;
       if (q) {
-        const hay = `${e.broker_name} ${e.entry_type} ${e.segment ?? ""} ${e.notes ?? ""} ${(e.tags ?? []).join(" ")}`.toLowerCase();
+        const hay = `${e.broker_name} ${e.entry_type} ${e.segment ?? ""} ${e.strategy ?? ""} ${e.notes ?? ""} ${(e.tags ?? []).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -72,6 +87,7 @@ export function LedgerTable({
     effectiveBrokerFilter,
     typeFilter,
     segmentFilter,
+    strategyFilter,
     dateFrom,
     dateTo,
     search,
@@ -101,14 +117,14 @@ export function LedgerTable({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-7">
           <div className="relative lg:col-span-2">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search symbol, note, tag..."
+              placeholder="Search symbol, strategy, note..."
               className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
             />
           </div>
@@ -154,6 +170,20 @@ export function LedgerTable({
             ))}
           </select>
 
+          <select
+            value={strategyFilter}
+            onChange={(e) => setStrategyFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:focus:border-[#00D09C]/60"
+          >
+            <option value="ALL">All Strategies</option>
+            <option value="UNTAGGED">Untagged</option>
+            {strategyOptions.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+
           <div className="flex items-center gap-1">
             <input
               type="date"
@@ -174,25 +204,28 @@ export function LedgerTable({
       </div>
 
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[960px] border-collapse text-left text-xs">
+        <table className="w-full min-w-[1160px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-[#1A1F29]">
               <th className="py-2.5 pr-3">Date</th>
-              <th className="px-3 py-2.5">Broker</th>
-              <th className="px-3 py-2.5">Type</th>
-              <th className="px-3 py-2.5">Segment / Note</th>
-              <th className="px-3 py-2.5 text-right">Gross</th>
-              <th className="px-3 py-2.5 text-right">Charges</th>
-              <th className="px-3 py-2.5 text-right">Net Impact</th>
-              <th className="px-3 py-2.5 text-right">Broker Bal</th>
-              <th className="px-3 py-2.5 text-right">Combined Bal</th>
-              <th className="py-2.5 pl-3 text-right">Actions</th>
+              <th className="px-2.5 py-2.5">Broker</th>
+              <th className="px-2.5 py-2.5">Type</th>
+              <th className="px-2.5 py-2.5">Strategy</th>
+              <th className="px-2.5 py-2.5">Segment / Note</th>
+              <th className="px-2.5 py-2.5 text-right">Margin Used</th>
+              <th className="px-2.5 py-2.5 text-right">Gross</th>
+              <th className="px-2.5 py-2.5 text-right">Taxes &amp; Charges</th>
+              <th className="px-2.5 py-2.5 text-right">Net Won (After Tax)</th>
+              <th className="px-2.5 py-2.5 text-right">ROI %</th>
+              <th className="px-2.5 py-2.5 text-right">Broker Bal</th>
+              <th className="px-2.5 py-2.5 text-right">Combined Bal</th>
+              <th className="py-2.5 pl-2.5 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-[#171B24]">
             {filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={10} className="py-10 text-center text-slate-500">
+                <td colSpan={13} className="py-10 text-center text-slate-500">
                   No ledger entries match the current filters.
                 </td>
               </tr>
@@ -200,6 +233,7 @@ export function LedgerTable({
               filteredRows.map((row) => {
                 const impact = getEntrySignedImpact(row);
                 const isHoliday = row.entry_type === "HOLIDAY";
+                const isTrade = row.entry_type === "TRADE";
                 const isCapFlow =
                   row.entry_type === "DEPOSIT" ||
                   row.entry_type === "WITHDRAWAL";
@@ -212,7 +246,7 @@ export function LedgerTable({
                     <td className="font-num whitespace-nowrap py-2.5 pr-3 text-slate-700 dark:text-slate-300">
                       {formatDateIN(row.entry_date)}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="whitespace-nowrap px-2.5 py-2.5">
                       {isHoliday ? (
                         <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300/80">
                           NSE / BSE
@@ -221,7 +255,7 @@ export function LedgerTable({
                         <BrokerBadge broker={row.broker_name} />
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="whitespace-nowrap px-2.5 py-2.5">
                       <span
                         className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                           ENTRY_BADGES[row.entry_type]
@@ -230,7 +264,18 @@ export function LedgerTable({
                         {row.entry_type}
                       </span>
                     </td>
-                    <td className="max-w-[290px] px-3 py-2.5">
+                    <td className="whitespace-nowrap px-2.5 py-2.5">
+                      {row.strategy ? (
+                        <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/12 dark:text-indigo-300">
+                          {row.strategy}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-600">
+                          —
+                        </span>
+                      )}
+                    </td>
+                    <td className="max-w-[240px] px-2.5 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {row.segment && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-[#181D27] dark:text-slate-300">
@@ -254,18 +299,23 @@ export function LedgerTable({
                         </div>
                       )}
                     </td>
-                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right text-slate-700 dark:text-slate-300">
+                    <td className="font-num whitespace-nowrap px-2.5 py-2.5 text-right text-slate-700 dark:text-slate-300">
+                      {isTrade && row.margin_used > 0
+                        ? formatINR(row.margin_used, { decimals: 0 })
+                        : "—"}
+                    </td>
+                    <td className="font-num whitespace-nowrap px-2.5 py-2.5 text-right text-slate-700 dark:text-slate-300">
                       {isHoliday
                         ? "—"
                         : formatINR(row.gross_amount, {
-                            showSign: row.entry_type === "TRADE",
+                            showSign: isTrade,
                           })}
                     </td>
-                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right text-amber-700 dark:text-amber-300/90">
+                    <td className="font-num whitespace-nowrap px-2.5 py-2.5 text-right text-amber-700 dark:text-amber-300/90">
                       {row.charges > 0 ? `-${formatINR(row.charges)}` : "—"}
                     </td>
                     <td
-                      className={`font-num whitespace-nowrap px-3 py-2.5 text-right font-semibold ${
+                      className={`font-num whitespace-nowrap px-2.5 py-2.5 text-right font-semibold ${
                         isHoliday
                           ? "text-amber-600 dark:text-amber-400"
                           : isCapFlow
@@ -279,15 +329,28 @@ export function LedgerTable({
                         ? "Closed"
                         : formatINR(impact, { showSign: true })}
                     </td>
-                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right text-slate-700 dark:text-slate-200">
+                    <td
+                      className={`font-num whitespace-nowrap px-2.5 py-2.5 text-right font-semibold ${
+                        row.trade_roi_pct === null
+                          ? "text-slate-400 dark:text-slate-600"
+                          : row.trade_roi_pct >= 0
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {row.trade_roi_pct !== null
+                        ? formatPct(row.trade_roi_pct)
+                        : "—"}
+                    </td>
+                    <td className="font-num whitespace-nowrap px-2.5 py-2.5 text-right text-slate-700 dark:text-slate-200">
                       {isHoliday
                         ? "—"
                         : formatINR(row.broker_running_balance)}
                     </td>
-                    <td className="font-num whitespace-nowrap px-3 py-2.5 text-right font-semibold text-slate-900 dark:text-white">
+                    <td className="font-num whitespace-nowrap px-2.5 py-2.5 text-right font-semibold text-slate-900 dark:text-white">
                       {formatINR(row.combined_total_balance)}
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pl-3 text-right">
+                    <td className="whitespace-nowrap py-2.5 pl-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"

@@ -20,13 +20,15 @@ import type {
   EquityCurvePoint,
   MonthlyPnlPoint,
   SegmentContributionPoint,
+  StrategyPerformancePoint,
 } from "../types/trading";
-import { BROKER_THEMES, formatINR } from "../utils/formatters";
+import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
 
 interface AnalyticsChartsProps {
   equityCurve: EquityCurvePoint[];
   monthlyPnl: MonthlyPnlPoint[];
   segmentBreakdown: SegmentContributionPoint[];
+  strategyPerformance: StrategyPerformancePoint[];
   brokerStats: BrokerStats[];
   activeFilter: BrokerFilter;
 }
@@ -35,6 +37,7 @@ export function AnalyticsCharts({
   equityCurve,
   monthlyPnl,
   segmentBreakdown,
+  strategyPerformance,
   brokerStats,
   activeFilter,
 }: AnalyticsChartsProps) {
@@ -377,6 +380,99 @@ export function AnalyticsCharts({
             })()}
           </div>
         </div>
+      </div>
+
+      {/* Strategy Performance Card */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#1A1F29]">
+          <div>
+            <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Strategy Performance (After Taxes)
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Trades, win rate, deployed margin, net won after taxes, and ROI % by strategy
+            </p>
+          </div>
+          <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+            {activeFilter === "ALL" ? "Combined" : activeFilter}
+          </span>
+        </div>
+
+        {strategyPerformance.length === 0 ? (
+          <p className="py-8 text-center text-xs text-slate-500">
+            Log trades with a strategy to compare strategy-wise after-tax returns.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-[#1A1F29]">
+                  <th className="py-2 pr-3">Strategy</th>
+                  <th className="px-3 py-2 text-right">Trades</th>
+                  <th className="px-3 py-2 text-right">Win Rate %</th>
+                  <th className="px-3 py-2 text-right">Total Margin Used</th>
+                  <th className="px-3 py-2 text-right">Taxes &amp; Fees</th>
+                  <th className="px-3 py-2 text-right">Net Won After Taxes</th>
+                  <th className="py-2 pl-3 text-right">ROI %</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#171B24]">
+                {strategyPerformance.map((st) => {
+                  const pos = st.netWonAfterTax >= 0;
+                  return (
+                    <tr
+                      key={st.strategy}
+                      className="transition hover:bg-slate-50 dark:hover:bg-[#141822]"
+                    >
+                      <td className="py-2.5 pr-3">
+                        <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/12 dark:text-indigo-300">
+                          {st.strategy}
+                        </span>
+                      </td>
+                      <td className="font-num px-3 py-2.5 text-right text-slate-700 dark:text-slate-300">
+                        {st.trades}{" "}
+                        <span className="text-[10px] text-slate-400">
+                          ({st.winTrades}W/{st.lossTrades}L)
+                        </span>
+                      </td>
+                      <td className="font-num px-3 py-2.5 text-right font-medium text-slate-700 dark:text-slate-200">
+                        {st.winRatePct.toFixed(1)}%
+                      </td>
+                      <td className="font-num px-3 py-2.5 text-right text-slate-700 dark:text-slate-300">
+                        {st.totalMarginUsed > 0
+                          ? formatINR(st.totalMarginUsed, { decimals: 0 })
+                          : "—"}
+                      </td>
+                      <td className="font-num px-3 py-2.5 text-right text-amber-700 dark:text-amber-300/90">
+                        -{formatINR(st.totalCharges)}
+                      </td>
+                      <td
+                        className={`font-num px-3 py-2.5 text-right font-semibold ${
+                          pos
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {formatINR(st.netWonAfterTax, { showSign: true })}
+                      </td>
+                      <td
+                        className={`font-num py-2.5 pl-3 text-right font-semibold ${
+                          st.totalMarginUsed === 0
+                            ? "text-slate-400 dark:text-slate-600"
+                            : st.roiPct >= 0
+                            ? "text-emerald-600 dark:text-[#00D09C]"
+                            : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {st.totalMarginUsed > 0 ? formatPct(st.roiPct) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </section>
   );
