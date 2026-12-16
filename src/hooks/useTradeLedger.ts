@@ -340,30 +340,54 @@ export function useTradeLedger() {
     }
 
     let mounted = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      const sessionUser = data.session?.user ?? null;
-      setUser(sessionUser);
-      setAuthLoading(false);
-      if (sessionUser) {
-        setWorkspaceMode("REAL");
-        fetchSupabaseData(sessionUser);
-      }
-    });
+    const deferredTimers: number[] = [];
 
+    const scheduleDeferred = (fn: () => void) => {
+      const id = window.setTimeout(() => {
+        if (!mounted) return;
+        fn();
+      }, 0);
+      deferredTimers.push(id);
+    };
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        const sessionUser = data.session?.user ?? null;
+        setUser(sessionUser);
+        setAuthLoading(false);
+        if (sessionUser) {
+          setWorkspaceMode("REAL");
+          scheduleDeferred(() => {
+            fetchSupabaseData(sessionUser);
+          });
+        }
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        console.error("Failed to read initial Supabase auth session:", err);
+        setAuthLoading(false);
+      });
+
+    // IMPORTANT: Never await Supabase auth/DB calls synchronously inside onAuthStateChange
+    // to avoid client initialization deadlocks during signInWithPassword / token exchange.
     const { data: listener } = supabase.auth.onAuthStateChange(
       (event, session) => {
+        if (!mounted) return;
         const nextUser = session?.user ?? null;
         setUser(nextUser);
+        setAuthLoading(false);
+
         if (nextUser) {
           if (event === "SIGNED_IN") {
             setWorkspaceMode("REAL");
           }
-          if (event === "SIGNED_IN" || event === "USER_UPDATED") {
-            fetchSupabaseData(nextUser, true);
-          } else {
-            fetchSupabaseData(nextUser);
-          }
+          const forceRefresh =
+            event === "SIGNED_IN" || event === "USER_UPDATED";
+          scheduleDeferred(() => {
+            fetchSupabaseData(nextUser, forceRefresh);
+          });
         } else {
           lastFetchedUserIdRef.current = null;
           setRealBrokers([]);
@@ -374,6 +398,7 @@ export function useTradeLedger() {
 
     return () => {
       mounted = false;
+      deferredTimers.forEach((id) => window.clearTimeout(id));
       listener.subscription.unsubscribe();
     };
   }, [fetchSupabaseData]);

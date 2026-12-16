@@ -135,6 +135,23 @@ export function App() {
   });
   const [entryStage, setEntryStage] = useState<EntryStage>(() => {
     try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const rawHash = window.location.hash.startsWith("#")
+        ? window.location.hash.slice(1)
+        : window.location.hash;
+      const hashParams = new URLSearchParams(
+        rawHash.includes("?") ? rawHash.slice(rawHash.indexOf("?") + 1) : rawHash,
+      );
+      if (
+        searchParams.has("error") ||
+        searchParams.has("error_code") ||
+        searchParams.has("error_description") ||
+        hashParams.has("error") ||
+        hashParams.has("error_code") ||
+        hashParams.has("error_description")
+      ) {
+        return "AUTH";
+      }
       return sessionStorage.getItem(DEMO_GATE_KEY) === "1"
         ? "DASHBOARD"
         : "LANDING";

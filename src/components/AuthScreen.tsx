@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -14,6 +14,75 @@ import {
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
+
+const AUTH_TIMEOUT_MS = 15000;
+
+function getSubpathRedirectUrl(): string {
+  return new URL(import.meta.env.BASE_URL || "/", window.location.origin).toString();
+}
+
+function withAuthTimeout<T>(
+  promise: Promise<T>,
+  label: string,
+  timeoutMs = AUTH_TIMEOUT_MS,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(
+        new Error(
+          `${label} timed out after ${Math.round(timeoutMs / 1000)}s. Please check your internet connection or Supabase configuration and try again.`,
+        ),
+      );
+    }, timeoutMs);
+
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function readOAuthUrlError(): string | null {
+  const searchParams = new URLSearchParams(window.location.search);
+  const rawHash = window.location.hash.startsWith("#")
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashQuery = rawHash.includes("?")
+    ? rawHash.slice(rawHash.indexOf("?") + 1)
+    : rawHash;
+  const hashParams = new URLSearchParams(hashQuery);
+
+  const error = searchParams.get("error") || hashParams.get("error");
+  const errorCode =
+    searchParams.get("error_code") || hashParams.get("error_code");
+  const errorDescription =
+    searchParams.get("error_description") || hashParams.get("error_description");
+
+  if (!error && !errorCode && !errorDescription) {
+    return null;
+  }
+
+  const normalizedDesc = (errorDescription || "").replace(/\+/g, " ").trim();
+  const codeOrError = (errorCode || error || "").trim();
+
+  if (
+    codeOrError === "bad_oauth_state" ||
+    normalizedDesc.toLowerCase().includes("oauth state")
+  ) {
+    return "Google sign-in session expired or cookies were blocked by your browser — disable Shields/ad-blockers and click Continue with Google again.";
+  }
+
+  if (normalizedDesc && codeOrError) {
+    return `${normalizedDesc} (${codeOrError})`;
+  }
+  return normalizedDesc || `Authentication failed (${codeOrError}).`;
+}
 
 interface AuthScreenProps {
   onEnterDemo: () => void;
@@ -52,11 +121,21 @@ export function AuthScreen({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  useEffect(() => {
+    const oauthErr = readOAuthUrlError();
+    if (oauthErr) {
+      setError(oauthErr);
+      setNotice("");
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supabase) {
+    if (!isSupabaseConfigured || !supabase) {
+      setLoading(false);
       setError(
-        "Supabase environment variables are not configured. Use Demo Workspace below or add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.",
+        "Supabase configuration missing in this build (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY). Check your deployment secrets or use Demo Workspace below.",
       );
       return;
     }
@@ -66,28 +145,42 @@ export function AuthScreen({
     setNotice("");
 
     try {
+      const redirectTo = getSubpathRedirectUrl();
       if (mode === "signin") {
-        const { error: err } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
+        const { error: err } = await withAuthTimeout(
+          supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          }),
+          "Sign-in",
+        );
         if (err) throw err;
       } else if (mode === "signup") {
-        const { error: err } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: window.location.origin + window.location.pathname,
-          },
-        });
-        if (err) throw err;
-        setNotice(
-          "Account created. Check your inbox to verify your email, then sign in.",
+        const { data, error: err } = await withAuthTimeout(
+          supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: {
+              emailRedirectTo: redirectTo,
+            },
+          }),
+          "Account creation",
         );
+        if (err) throw err;
+        if (data.session) {
+          setNotice("Account ready! Entering My Real Desk...");
+        } else if (data.user) {
+          setNotice(
+            "Account created. Please check your email inbox and click the confirmation link before signing in.",
+          );
+        }
       } else {
-        const { error: err } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: window.location.origin + window.location.pathname,
-        });
+        const { error: err } = await withAuthTimeout(
+          supabase.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo,
+          }),
+          "Password reset",
+        );
         if (err) throw err;
         setNotice("Password reset link sent to your email address.");
       }
@@ -99,22 +192,31 @@ export function AuthScreen({
   };
 
   const handleGoogleLogin = async () => {
-    if (!supabase) {
-      setError("Configure Supabase .env variables to enable Google OAuth.");
+    if (!isSupabaseConfigured || !supabase) {
+      setLoading(false);
+      setError(
+        "Supabase configuration missing in this build (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY). Google OAuth cannot start without deployment secrets.",
+      );
       return;
     }
     setLoading(true);
     setError("");
+    setNotice("");
     try {
-      const { error: err } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: window.location.origin + window.location.pathname,
-        },
-      });
+      const redirectTo = getSubpathRedirectUrl();
+      const { error: err } = await withAuthTimeout(
+        supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo,
+          },
+        }),
+        "Google sign-in",
+      );
       if (err) throw err;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-in failed.");
+    } finally {
       setLoading(false);
     }
   };
