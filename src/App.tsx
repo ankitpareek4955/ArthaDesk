@@ -500,9 +500,16 @@ export function App() {
         isOpen={syncGrowwOpen}
         onClose={() => setSyncGrowwOpen(false)}
         entries={entries}
+        growwBrokerId={
+          brokers.find((b) => b.broker_name === "Groww")?.id ??
+          primaryBroker?.id ??
+          ""
+        }
         growwStats={brokerStats.find((s) => s.broker.broker_name === "Groww")}
+        workspaceMode={user ? workspaceMode : "DEMO"}
         onBulkImport={bulkImportEntries}
         onSaveSnapshot={saveGrowwSnapshot}
+        onSaveScreenshotTrade={addEntry}
       />
     </div>
   );

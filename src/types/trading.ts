@@ -48,6 +48,11 @@ export interface TaxBreakdown {
   govtTaxesTotal: number;
   total: number;
   assumedTurnover?: number;
+  govt_taxes?: number;
+  buy_avg?: number;
+  sell_avg?: number;
+  qty?: number;
+  lot_size?: number;
 }
 
 export interface BrokerAccount {

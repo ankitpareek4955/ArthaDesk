@@ -373,6 +373,17 @@ export function useTradeLedger() {
       const strategy = input.strategy?.trim() || null;
 
       if (workspaceMode === "DEMO" || !supabase || !user) {
+        if (
+          input.external_ref &&
+          demoEntries.some((e) => e.external_ref === input.external_ref)
+        ) {
+          const dupErr = new Error(
+            "Duplicate trade detected: this exact trade is already saved in Demo Preview.",
+          );
+          notify("info", dupErr.message);
+          throw dupErr;
+        }
+
         const created: LedgerEntry = {
           id: `demo-${crypto.randomUUID()}`,
           user_id: DEMO_USER_ID,
@@ -396,9 +407,45 @@ export function useTradeLedger() {
         return created;
       }
 
+      const { data: authData, error: authErr } = await supabase.auth.getUser();
+      if (authErr || !authData.user) {
+        const err = authErr ?? new Error("Active Supabase session not found.");
+        throw err;
+      }
+      const activeUserId = authData.user.id;
+
+      let targetBrokerId = input.broker_id;
+      if (!targetBrokerId) {
+        const ensured = await ensureSupabaseBrokers(activeUserId);
+        setRealBrokers(ensured);
+        targetBrokerId =
+          ensured.find((b) => b.broker_name === "Groww")?.id ??
+          ensured[0]?.id ??
+          "";
+      }
+
+      if (input.external_ref) {
+        const { data: dupRow, error: dupErr } = await supabase
+          .from("ledger_entries")
+          .select("id")
+          .eq("user_id", activeUserId)
+          .eq("broker_id", targetBrokerId)
+          .eq("external_ref", input.external_ref)
+          .maybeSingle();
+
+        if (dupErr) throw dupErr;
+        if (dupRow) {
+          const dupMsg = new Error(
+            "Duplicate trade detected: this exact trade is already saved in My Real Desk.",
+          );
+          notify("info", dupMsg.message);
+          throw dupMsg;
+        }
+      }
+
       const fullPayload = {
-        user_id: user.id,
-        broker_id: input.broker_id,
+        user_id: activeUserId,
+        broker_id: targetBrokerId,
         entry_date: input.entry_date,
         entry_type: input.entry_type,
         segment: input.segment,
@@ -423,8 +470,8 @@ export function useTradeLedger() {
         const fallbackRes = await supabase
           .from("ledger_entries")
           .insert({
-            user_id: user.id,
-            broker_id: input.broker_id,
+            user_id: activeUserId,
+            broker_id: targetBrokerId,
             entry_date: input.entry_date,
             entry_type: input.entry_type,
             segment: input.segment,
@@ -451,7 +498,7 @@ export function useTradeLedger() {
       notify("success", `Saved ${input.entry_type.toLowerCase()} to My Real Desk.`);
       return row;
     },
-    [workspaceMode, user, notify],
+    [workspaceMode, user, demoEntries, notify],
   );
 
   const updateEntry = useCallback(
