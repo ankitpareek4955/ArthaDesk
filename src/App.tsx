@@ -13,6 +13,7 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
+import { HammerBuzzerOverlay } from "./components/HammerBuzzerOverlay";
 import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
@@ -39,6 +40,7 @@ import {
 } from "./utils/ledgerAnalytics";
 
 const DEMO_GATE_KEY = "tradeledger_in_entered_demo";
+const HAMMER_FX_KEY = "arthadesk_hammer_fx";
 
 type EntryStage = "LANDING" | "AUTH" | "DASHBOARD";
 
@@ -100,6 +102,25 @@ export function App() {
 
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [syncGrowwOpen, setSyncGrowwOpen] = useState(false);
+  const [hammerFxEnabled, setHammerFxEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HAMMER_FX_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleHammerFx = () => {
+    setHammerFxEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(HAMMER_FX_KEY, String(next));
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const enrichedEntries = useMemo(
     () => enrichLedgerEntries(brokers, entries),
@@ -184,37 +205,50 @@ export function App() {
   // Landing screen when user hasn't entered Dashboard/Auth (unless returning via logo)
   if (!user && entryStage === "LANDING") {
     return (
-      <LandingPage
-        onLaunchDashboard={handleLaunchDashboard}
-        onEnterGuestDemo={handleEnterDemo}
-      />
+      <>
+        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
+        <LandingPage
+          onLaunchDashboard={handleLaunchDashboard}
+          onEnterGuestDemo={handleEnterDemo}
+          hammerFxEnabled={hammerFxEnabled}
+          onToggleHammerFx={handleToggleHammerFx}
+        />
+      </>
     );
   }
 
   // Full-page Login / Sign-up screen
   if (!user && entryStage === "AUTH") {
     return (
-      <AuthScreen
-        onEnterDemo={handleEnterDemo}
-        onBackToLanding={() => setEntryStage("LANDING")}
-        hasActiveDemoSession={enteredDemo}
-      />
+      <>
+        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
+        <AuthScreen
+          onEnterDemo={handleEnterDemo}
+          onBackToLanding={() => setEntryStage("LANDING")}
+          hasActiveDemoSession={enteredDemo}
+        />
+      </>
     );
   }
 
   // Also allow authenticated users to visit LandingPage if they explicitly clicked brand logo
   if (user && entryStage === "LANDING") {
     return (
-      <LandingPage
-        onLaunchDashboard={() => {
-          setWorkspaceMode("REAL");
-          setEntryStage("DASHBOARD");
-        }}
-        onEnterGuestDemo={() => {
-          setWorkspaceMode("DEMO");
-          setEntryStage("DASHBOARD");
-        }}
-      />
+      <>
+        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
+        <LandingPage
+          onLaunchDashboard={() => {
+            setWorkspaceMode("REAL");
+            setEntryStage("DASHBOARD");
+          }}
+          onEnterGuestDemo={() => {
+            setWorkspaceMode("DEMO");
+            setEntryStage("DASHBOARD");
+          }}
+          hammerFxEnabled={hammerFxEnabled}
+          onToggleHammerFx={handleToggleHammerFx}
+        />
+      </>
     );
   }
 
@@ -254,27 +288,31 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
-      <HeaderBar
-        activeFilter={activeFilter}
-        onFilterChange={setActiveFilter}
-        activeView={activeView}
-        onViewChange={setActiveView}
-        user={user}
-        isDemoMode={isDemoMode}
-        workspaceMode={user ? workspaceMode : "DEMO"}
-        onWorkspaceModeChange={handleWorkspaceModeChange}
-        onOpenSyncGroww={() => setSyncGrowwOpen(true)}
-        onOpenQuickTrade={handleOpenQuickTrade}
-        onOpenCapitalModal={handleOpenCapitalModal}
-        onOpenImportModal={() => setImportModalOpen(true)}
-        onOpenAuthScreen={() => setEntryStage("AUTH")}
-        onBackToLanding={() => setEntryStage("LANDING")}
-        onSignOut={async () => {
-          await signOut();
-          setEntryStage("LANDING");
-        }}
-      />
+    <>
+      <HammerBuzzerOverlay enabled={hammerFxEnabled} />
+      <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
+        <HeaderBar
+          activeFilter={activeFilter}
+          onFilterChange={setActiveFilter}
+          activeView={activeView}
+          onViewChange={setActiveView}
+          user={user}
+          isDemoMode={isDemoMode}
+          workspaceMode={user ? workspaceMode : "DEMO"}
+          onWorkspaceModeChange={handleWorkspaceModeChange}
+          onOpenSyncGroww={() => setSyncGrowwOpen(true)}
+          onOpenQuickTrade={handleOpenQuickTrade}
+          onOpenCapitalModal={handleOpenCapitalModal}
+          onOpenImportModal={() => setImportModalOpen(true)}
+          onOpenAuthScreen={() => setEntryStage("AUTH")}
+          onBackToLanding={() => setEntryStage("LANDING")}
+          onSignOut={async () => {
+            await signOut();
+            setEntryStage("LANDING");
+          }}
+          hammerFxEnabled={hammerFxEnabled}
+          onToggleHammerFx={handleToggleHammerFx}
+        />
 
       <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
         {statusBanner && (
@@ -511,7 +549,8 @@ export function App() {
         onSaveSnapshot={saveGrowwSnapshot}
         onSaveScreenshotTrade={addEntry}
       />
-    </div>
+      </div>
+    </>
   );
 }
 

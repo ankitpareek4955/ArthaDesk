@@ -69,3 +69,197 @@ html.dark ::-webkit-scrollbar-thumb {
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #32394a;
 }
+
+/* Hammer & Red Buzzer 700ms Impact Animation */
+@keyframes hb-container {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.75);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  74% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
+
+@keyframes hb-hammer-swing {
+  0% {
+    transform: rotate(-40deg);
+  }
+  18% {
+    transform: rotate(-46deg);
+  }
+  31.4% {
+    transform: rotate(18deg);
+  }
+  48% {
+    transform: rotate(-10deg);
+  }
+  65% {
+    transform: rotate(-16deg);
+  }
+  100% {
+    transform: rotate(-18deg);
+  }
+}
+
+@keyframes hb-dome-smash {
+  0%,
+  29% {
+    transform: scaleY(1) translateY(0);
+  }
+  32%,
+  42% {
+    transform: scaleY(0.72) translateY(5px);
+  }
+  58% {
+    transform: scaleY(1.04) translateY(-1px);
+  }
+  72%,
+  100% {
+    transform: scaleY(1) translateY(0);
+  }
+}
+
+@keyframes hb-dome-flash {
+  0%,
+  29% {
+    opacity: 0;
+  }
+  32% {
+    opacity: 0.92;
+  }
+  48%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hb-shockwave {
+  0%,
+  30% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  33% {
+    opacity: 0.95;
+    transform: scale(0.55);
+  }
+  76%,
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes hb-spark-tl {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(-8px, -10px) scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translate(-24px, -28px) scale(0.2);
+  }
+}
+
+@keyframes hb-spark-tr {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(10px, -10px) scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translate(26px, -26px) scale(0.2);
+  }
+}
+
+@keyframes hb-spark-bl {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(-10px, 6px) scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translate(-26px, 16px) scale(0.2);
+  }
+}
+
+@keyframes hb-spark-br {
+  0%,
+  30% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(10px, 6px) scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translate(26px, 16px) scale(0.2);
+  }
+}
+
+.hb-widget {
+  animation: hb-container 700ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.hb-hammer {
+  transform-origin: 86px 54px;
+  animation: hb-hammer-swing 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hb-dome {
+  transform-origin: 55px 78px;
+  animation: hb-dome-smash 700ms ease-out forwards;
+}
+
+.hb-flash {
+  animation: hb-dome-flash 700ms ease-out forwards;
+}
+
+.hb-ring {
+  transform-origin: 55px 68px;
+  animation: hb-shockwave 700ms ease-out forwards;
+}
+
+.hb-spark-1 {
+  animation: hb-spark-tl 700ms ease-out forwards;
+}
+.hb-spark-2 {
+  animation: hb-spark-tr 700ms ease-out forwards;
+}
+.hb-spark-3 {
+  animation: hb-spark-bl 700ms ease-out forwards;
+}
+.hb-spark-4 {
+  animation: hb-spark-br 700ms ease-out forwards;
+}
