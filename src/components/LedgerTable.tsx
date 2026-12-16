@@ -1,5 +1,13 @@
 import { useMemo, useState } from "react";
-import { ArrowDownUp, Edit2, Scale, Search, Trash2 } from "lucide-react";
+import {
+  ArrowDownUp,
+  Edit2,
+  Image as ImageIcon,
+  Scale,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   BROKER_ORDER,
   SEGMENTS,
@@ -46,6 +54,8 @@ export function LedgerTable({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [newestFirst, setNewestFirst] = useState(true);
+  const [lightboxEntry, setLightboxEntry] =
+    useState<EnrichedLedgerEntry | null>(null);
 
   const strategyOptions = useMemo(() => {
     const set = new Set<string>(STRATEGY_PRESETS);
@@ -315,6 +325,17 @@ export function LedgerTable({
                         <span className="truncate text-slate-800 dark:text-slate-200">
                           {row.notes || "—"}
                         </span>
+                        {row.chart_image && (
+                          <button
+                            type="button"
+                            onClick={() => setLightboxEntry(row)}
+                            title="View attached chart setup screenshot"
+                            className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            <span>Chart</span>
+                          </button>
+                        )}
                       </div>
                       {row.tags && row.tags.length > 0 && (
                         <div className="mt-0.5 flex flex-wrap gap-1">
@@ -407,6 +428,88 @@ export function LedgerTable({
           </tbody>
         </table>
       </div>
+
+      {/* Trade Chart Screenshot Full-Screen Lightbox */}
+      {lightboxEntry && lightboxEntry.chart_image && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxEntry(null)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1E2430] dark:bg-[#0B0E14]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 dark:border-[#1A1F29]">
+              <div className="flex flex-wrap items-center gap-2">
+                <BrokerBadge broker={lightboxEntry.broker_name} />
+                <span className="font-num text-xs text-slate-500">
+                  {formatDateIN(lightboxEntry.entry_date)}
+                </span>
+                {lightboxEntry.strategy && (
+                  <span className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300">
+                    {lightboxEntry.strategy}
+                  </span>
+                )}
+                {lightboxEntry.mistake_tag && (
+                  <span
+                    className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                      lightboxEntry.mistake_tag === "Followed Plan"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
+                        : "border-red-200 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
+                    }`}
+                  >
+                    {lightboxEntry.mistake_tag}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxEntry(null)}
+                className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-500 hover:text-slate-900 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto bg-[#06080C] p-4">
+              <img
+                src={lightboxEntry.chart_image}
+                alt={lightboxEntry.notes || "Trade setup chart"}
+                className="mx-auto max-h-[65vh] rounded-lg object-contain"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs dark:border-[#1A1F29] dark:bg-[#10131A]">
+              <div className="text-slate-600 dark:text-slate-300">
+                {lightboxEntry.notes || lightboxEntry.segment}
+              </div>
+              <div className="font-num flex flex-wrap items-center gap-4">
+                <span>
+                  Margin:{" "}
+                  <strong>
+                    {lightboxEntry.margin_used > 0
+                      ? formatINR(lightboxEntry.margin_used, { decimals: 0 })
+                      : "—"}
+                  </strong>
+                </span>
+                <span className="text-amber-700 dark:text-amber-300">
+                  Charges: -{formatINR(lightboxEntry.charges)}
+                </span>
+                <span
+                  className={`font-bold ${
+                    lightboxEntry.net_amount >= 0
+                      ? "text-emerald-600 dark:text-[#00D09C]"
+                      : "text-red-600 dark:text-red-400"
+                  }`}
+                >
+                  Net Won:{" "}
+                  {formatINR(lightboxEntry.net_amount, { showSign: true })}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

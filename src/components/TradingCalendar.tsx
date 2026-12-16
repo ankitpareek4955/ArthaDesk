@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Share2 } from "lucide-react";
 import type { BrokerFilter, DailyCellSummary } from "../types/trading";
 import { formatINR, getTodayIST } from "../utils/formatters";
 import { isWeekendISO, lookupPreloadedHoliday } from "../utils/nseHolidays";
@@ -12,6 +12,7 @@ interface TradingCalendarProps {
   activeFilter: BrokerFilter;
   selectedDate: string | null;
   onSelectDate: (isoDate: string) => void;
+  onSharePnlCard?: () => void;
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -24,6 +25,7 @@ export function TradingCalendar({
   activeFilter,
   selectedDate,
   onSelectDate,
+  onSharePnlCard,
 }: TradingCalendarProps) {
   const todayIST = getTodayIST();
 
@@ -116,6 +118,17 @@ export function TradingCalendar({
             </span>
           </div>
 
+          {onSharePnlCard && (
+            <button
+              type="button"
+              onClick={onSharePnlCard}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share P&amp;L Card</span>
+            </button>
+          )}
+
           <div className="flex items-center gap-1">
             <button
               onClick={handlePrev}
@@ -177,7 +190,7 @@ export function TradingCalendar({
             return (
               <div
                 key={`empty-${idx}`}
-                className="min-h-[72px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[82px]"
+                className="min-h-[58px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[82px]"
               />
             );
           }
@@ -215,7 +228,7 @@ export function TradingCalendar({
               key={iso}
               type="button"
               onClick={() => onSelectDate(iso)}
-              className={`group relative flex min-h-[72px] flex-col justify-between rounded-lg border p-1.5 text-left transition sm:min-h-[82px] sm:p-2 ${cellStyle} ${
+              className={`group relative flex min-h-[58px] flex-col justify-between rounded-lg border p-1 text-left transition sm:min-h-[82px] sm:p-2 ${cellStyle} ${
                 isSelected
                   ? "ring-2 ring-emerald-500 dark:ring-1 dark:ring-[#00D09C]"
                   : ""
@@ -234,7 +247,18 @@ export function TradingCalendar({
                   {dayNum}
                 </span>
 
-                <div className="flex items-center gap-1">
+                {onSharePnlCard && (
+            <button
+              type="button"
+              onClick={onSharePnlCard}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share P&amp;L Card</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-1">
                   {hasCapFlow && (
                     <span
                       className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-400"

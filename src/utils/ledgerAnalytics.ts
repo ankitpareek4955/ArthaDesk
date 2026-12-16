@@ -96,6 +96,7 @@ export function enrichLedgerEntries(
       strategy,
       mistake_tag: entry.mistake_tag ?? null,
       is_expiry_day: Boolean(entry.is_expiry_day),
+      chart_image: entry.chart_image ?? null,
       trade_roi_pct: tradeRoiPct,
       broker_running_balance: nextBrokerBal,
       combined_total_balance: combinedRunning,

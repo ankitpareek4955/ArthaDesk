@@ -7,6 +7,7 @@ import {
   Eye,
   Info,
   Plus,
+  Share2,
   ShieldAlert,
   X,
   Zap,
@@ -25,6 +26,7 @@ import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
 import { LotRiskCalcModal } from "./components/LotRiskCalcModal";
 import { RiskRulesModal } from "./components/RiskRulesModal";
+import { SharePnlCardModal } from "./components/SharePnlCardModal";
 import { SyncBrokersModal } from "./components/SyncGrowwModal";
 import { TaxCaReportModal } from "./components/TaxCaReportModal";
 import { TradingCalendar } from "./components/TradingCalendar";
@@ -145,6 +147,15 @@ export function App() {
   const [riskRulesModalOpen, setRiskRulesModalOpen] = useState(false);
   const [lotCalcModalOpen, setLotCalcModalOpen] = useState(false);
   const [taxReportModalOpen, setTaxReportModalOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [shareCardScope, setShareCardScope] = useState<"TODAY" | "MONTH">(
+    "MONTH",
+  );
+
+  const handleOpenShareCard = (scope: "TODAY" | "MONTH" = "MONTH") => {
+    setShareCardScope(scope);
+    setShareCardOpen(true);
+  };
   const [riskRules, setRiskRules] = useState<RiskRulesConfig>(() =>
     loadRiskRulesForUser(null),
   );
@@ -591,11 +602,29 @@ export function App() {
           )}
 
         {activeView !== "LEDGER" && (
-          <KpiSummaryStrip
-            kpi={kpi}
-            brokerStats={brokerStats}
-            activeFilter={activeFilter}
-          />
+          <div className="space-y-3">
+            {activeView === "OVERVIEW" && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Desk Overview ·{" "}
+                  {activeFilter === "ALL" ? "All Brokers Combined" : activeFilter}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleOpenShareCard("TODAY")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share P&amp;L Card</span>
+                </button>
+              </div>
+            )}
+            <KpiSummaryStrip
+              kpi={kpi}
+              brokerStats={brokerStats}
+              activeFilter={activeFilter}
+            />
+          </div>
         )}
 
         {activeView === "OVERVIEW" && (
@@ -619,6 +648,7 @@ export function App() {
               activeFilter={activeFilter}
               selectedDate={drawerOpen ? drawerDate : null}
               onSelectDate={handleOpenDayDrawer}
+              onSharePnlCard={() => handleOpenShareCard("MONTH")}
             />
 
             <AnalyticsCharts
@@ -654,6 +684,7 @@ export function App() {
             activeFilter={activeFilter}
             selectedDate={drawerOpen ? drawerDate : null}
             onSelectDate={handleOpenDayDrawer}
+            onSharePnlCard={() => handleOpenShareCard("MONTH")}
           />
         )}
 
@@ -762,6 +793,16 @@ export function App() {
         onClose={() => setTaxReportModalOpen(false)}
         enrichedEntries={enrichedEntries}
         userEmail={user?.email}
+      />
+
+      <SharePnlCardModal
+        isOpen={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        enrichedEntries={enrichedEntries}
+        activeFilter={activeFilter}
+        calYear={calYear}
+        calMonth={calMonth}
+        initialScope={shareCardScope}
       />
       </div>
     </>

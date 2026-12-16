@@ -159,10 +159,10 @@ export function HeaderBar({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <button
               onClick={onOpenSyncGroww}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20 sm:px-2.5"
               title="Free Multi-Broker Sync via Excel/CSV, Screenshot OCR, or 10-Second Snapshot"
             >
               <Zap className="h-3.5 w-3.5" />
@@ -171,10 +171,11 @@ export function HeaderBar({
 
             <button
               onClick={onOpenQuickTrade}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD] sm:gap-1.5 sm:px-3"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Log Trade</span>
+              <span className="hidden xs:inline sm:inline">Log Trade</span>
+              <span className="sm:hidden">Log</span>
             </button>
 
             <button
@@ -187,7 +188,7 @@ export function HeaderBar({
 
             <button
               onClick={onOpenLotCalc}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+              className="hidden items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20 md:inline-flex"
               title="Pre-Trade Indian F&O Lot Size & Breakeven Calculator"
             >
               <Calculator className="h-3.5 w-3.5" />
@@ -196,7 +197,7 @@ export function HeaderBar({
 
             <button
               onClick={onOpenRiskRules}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition md:inline-flex ${
                 isKillSwitchActive
                   ? "animate-pulse border-red-400 bg-red-600 text-white hover:bg-red-500 dark:border-red-500 dark:bg-red-600"
                   : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300 dark:hover:border-[#323A4C] dark:hover:text-white"
@@ -215,11 +216,11 @@ export function HeaderBar({
 
             <button
               onClick={onOpenImportModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300 dark:hover:border-[#323A4C] dark:hover:text-white"
+              className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300 dark:hover:border-[#323A4C] dark:hover:text-white md:inline-flex"
               title="Import Reports & Backup"
             >
               <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-              <span className="hidden md:inline">Import / Backup</span>
+              <span className="hidden lg:inline">Import / Backup</span>
             </button>
 
             {/* Hammer FX Toggle */}
@@ -235,7 +236,7 @@ export function HeaderBar({
                   ? "Hammer & Red Buzzer FX: ON (Click to disable)"
                   : "Hammer & Red Buzzer FX: OFF (Click to enable)"
               }
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+              className={`hidden h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition md:inline-flex ${
                 hammerFxEnabled
                   ? "border-red-300 bg-red-50 text-red-700 hover:border-red-400 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300 dark:hover:border-red-400/50"
                   : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400 dark:hover:border-[#323A4C] dark:hover:text-slate-200"
@@ -307,9 +308,9 @@ export function HeaderBar({
           </div>
         </div>
 
-        {/* Mobile Workspace Switcher */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 py-1.5 sm:hidden dark:border-[#161B24]">
-          <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-[#1E2430] dark:bg-[#0D1017]">
+        {/* Mobile Workspace Switcher + Scrollable Quick Tools (< md screens) */}
+        <div className="space-y-1.5 border-t border-slate-100 py-1.5 md:hidden dark:border-[#161B24]">
+          <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5 sm:hidden dark:border-[#1E2430] dark:bg-[#0D1017]">
             <button
               type="button"
               onClick={() => onWorkspaceModeChange("REAL")}
@@ -331,6 +332,57 @@ export function HeaderBar({
               }`}
             >
               Demo Preview
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={onOpenCapitalModal}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300"
+            >
+              <ArrowDownUp className="h-3 w-3" />
+              <span>Deposit / Out</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenLotCalc}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/10 dark:text-indigo-300"
+            >
+              <Calculator className="h-3 w-3" />
+              <span>Lot Calc</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRiskRules}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                isKillSwitchActive
+                  ? "border-red-400 bg-red-600 text-white"
+                  : "border-slate-200 bg-white text-slate-700 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300"
+              }`}
+            >
+              <ShieldAlert className="h-3 w-3" />
+              <span>Risk Rules</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenImportModal}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300"
+            >
+              <Download className="h-3 w-3" />
+              <span>Import / Backup</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleHammerFx}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                hammerFxEnabled
+                  ? "border-red-300 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
+                  : "border-slate-200 bg-white text-slate-500 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400"
+              }`}
+            >
+              <Hammer className="h-3 w-3" />
+              <span>FX {hammerFxEnabled ? "ON" : "OFF"}</span>
             </button>
           </div>
         </div>

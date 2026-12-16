@@ -1,0 +1,19 @@
+{
+  "name": "ArthaDesk — TradeLedger IN",
+  "short_name": "ArthaDesk",
+  "description": "Unified Indian F&O & Equity Multi-Broker Trading Ledger for Groww, Upstox, Angel One, and Zerodha.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0B0F17",
+  "background_color": "#030508",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

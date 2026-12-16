@@ -97,6 +97,7 @@ export interface LedgerEntry {
   strategy?: string | null;
   mistake_tag?: string | null;
   is_expiry_day?: boolean;
+  chart_image?: string | null;
   tax_breakdown?: TaxBreakdown | null;
   notes: string | null;
   tags: string[];
@@ -110,6 +111,7 @@ export interface EnrichedLedgerEntry extends LedgerEntry {
   strategy: string | null;
   mistake_tag: string | null;
   is_expiry_day: boolean;
+  chart_image?: string | null;
   trade_roi_pct: number | null;
   broker_running_balance: number;
   combined_total_balance: number;

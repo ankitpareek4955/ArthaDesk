@@ -56,6 +56,7 @@ function isMissingColumnError(err: unknown): boolean {
         obj.message.includes("strategy") ||
         obj.message.includes("mistake_tag") ||
         obj.message.includes("is_expiry_day") ||
+        obj.message.includes("chart_image") ||
         obj.message.includes("tax_breakdown")) &&
       obj.message.includes("column"))
   );
@@ -116,6 +117,7 @@ function normalizeEntryRows(rows: LedgerEntry[]): LedgerEntry[] {
       strategy: e.strategy ?? strategyFromTag,
       mistake_tag: e.mistake_tag ?? mistakeFromTag,
       is_expiry_day: Boolean(e.is_expiry_day || expiryFromTag),
+      chart_image: e.chart_image ?? null,
       tax_breakdown: e.tax_breakdown ?? null,
       tags: visibleTags,
     };
@@ -213,6 +215,7 @@ export interface NewEntryInput {
   strategy?: string | null;
   mistake_tag?: string | null;
   is_expiry_day?: boolean;
+  chart_image?: string | null;
   tax_breakdown?: TaxBreakdown | null;
   notes: string;
   tags: string[];
@@ -455,6 +458,7 @@ export function useTradeLedger() {
           strategy,
           mistake_tag: mistakeTag,
           is_expiry_day: isExpiryDay,
+          chart_image: input.chart_image ?? null,
           tax_breakdown: input.tax_breakdown ?? null,
           notes: input.notes,
           tags: input.tags,
@@ -539,6 +543,7 @@ export function useTradeLedger() {
         strategy,
         mistake_tag: mistakeTag,
         is_expiry_day: isExpiryDay,
+        chart_image: input.chart_image ?? null,
         tax_breakdown: input.tax_breakdown ?? null,
         notes: input.notes,
         tags: input.tags,
@@ -622,6 +627,10 @@ export function useTradeLedger() {
                   strategy,
                   mistake_tag: mistakeTag,
                   is_expiry_day: isExpiryDay,
+                  chart_image:
+                    input.chart_image !== undefined
+                      ? input.chart_image
+                      : e.chart_image ?? null,
                   tax_breakdown: input.tax_breakdown ?? e.tax_breakdown ?? null,
                   notes: input.notes,
                   tags: input.tags,
@@ -647,6 +656,7 @@ export function useTradeLedger() {
           strategy,
           mistake_tag: mistakeTag,
           is_expiry_day: isExpiryDay,
+          chart_image: input.chart_image ?? null,
           tax_breakdown: input.tax_breakdown ?? null,
           notes: input.notes,
           tags: input.tags,

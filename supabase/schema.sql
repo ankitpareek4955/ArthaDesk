@@ -44,6 +44,7 @@ create table if not exists public.ledger_entries (
   strategy text,
   mistake_tag text,
   is_expiry_day boolean not null default false,
+  chart_image text,
   tax_breakdown jsonb,
   notes text,
   tags text[] not null default '{}',
@@ -60,6 +61,8 @@ alter table public.ledger_entries
   add column if not exists mistake_tag text;
 alter table public.ledger_entries
   add column if not exists is_expiry_day boolean not null default false;
+alter table public.ledger_entries
+  add column if not exists chart_image text;
 alter table public.ledger_entries
   add column if not exists tax_breakdown jsonb;
 

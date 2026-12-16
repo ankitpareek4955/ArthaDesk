@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp,
   Calculator,
   CalendarOff,
   CheckCircle2,
+  Image as ImageIcon,
+  Mic,
+  MicOff,
   Plus,
   Trash2,
   TrendingUp,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -21,11 +25,13 @@ import {
 import type { NewEntryInput } from "../hooks/useTradeLedger";
 import { formatDateIN, formatINR, formatPct } from "../utils/formatters";
 import { estimateGrowwCharges } from "../utils/growwCharges";
+import { compressChartImage } from "../utils/imageCompression";
 import { inferExpiryDay } from "../utils/ledgerAnalytics";
 import {
   PRELOADED_NSE_HOLIDAYS,
   lookupPreloadedHoliday,
 } from "../utils/nseHolidays";
+import { parseVoiceTradeTranscript } from "../utils/voiceTradeParser";
 import { BrokerBadge } from "./BrokerBadge";
 
 export type DrawerTab = "TRADE" | "CAPITAL" | "HOLIDAY";
@@ -73,6 +79,22 @@ export function DayDetailDrawer({
   const [mistakeTag, setMistakeTag] = useState<string>("Followed Plan");
   const [isExpiryDay, setIsExpiryDay] = useState<boolean>(false);
   const [expiryTouched, setExpiryTouched] = useState<boolean>(false);
+  const [chartImage, setChartImage] = useState<string | null>(null);
+  const [chartBusy, setChartBusy] = useState<boolean>(false);
+
+  // Voice-to-Log (Web Speech API) state
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const [voiceTranscript, setVoiceTranscript] = useState<string>("");
+  const [voiceHint, setVoiceHint] = useState<string>("");
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const speechSupported = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    const win = window as unknown as {
+      SpeechRecognition?: unknown;
+      webkitSpeechRecognition?: unknown;
+    };
+    return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
+  }, []);
 
   const [charges, setCharges] = useState<string>("0");
   const [autoIndianTaxes, setAutoIndianTaxes] = useState<boolean>(true);
@@ -121,6 +143,7 @@ export function DayDetailDrawer({
         setMistakeTag(editingEntry.mistake_tag ?? "");
         setIsExpiryDay(Boolean(editingEntry.is_expiry_day));
         setExpiryTouched(true);
+        setChartImage(editingEntry.chart_image ?? null);
         setNotes(editingEntry.notes ?? "");
         setTagsInput((editingEntry.tags ?? []).join(", "));
       } else if (
@@ -148,6 +171,9 @@ export function DayDetailDrawer({
     setMistakeTag("Followed Plan");
     setIsExpiryDay(inferExpiryDay({ date, segment: SEGMENTS[0] }));
     setExpiryTouched(false);
+    setChartImage(null);
+    setVoiceTranscript("");
+    setVoiceHint("");
     setCharges("0");
     setAutoIndianTaxes(true);
     setTurnoverOverride("");
@@ -190,6 +216,41 @@ export function DayDetailDrawer({
   const marginNum = Math.max(0, Number(marginUsed) || 0);
   const liveTradeRoiPct =
     marginNum > 0 ? (previewNetAfterTax / marginNum) * 100 : null;
+
+  // Stop voice recognition if drawer closes or tab switches
+  useEffect(() => {
+    if (!isOpen || tab !== "TRADE") {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+    }
+  }, [isOpen, tab]);
+
+  // Ctrl+V clipboard paste support for Trade Setup Chart Screenshot
+  useEffect(() => {
+    if (!isOpen || tab !== "TRADE") return;
+    const handlePaste = async (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            setChartBusy(true);
+            try {
+              const compressed = await compressChartImage(file, 1000, 0.7);
+              setChartImage(compressed);
+            } finally {
+              setChartBusy(false);
+            }
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [isOpen, tab]);
 
   // Auto-detect expiry day when date or segment changes unless manually overridden
   useEffect(() => {
@@ -240,6 +301,7 @@ export function DayDetailDrawer({
           strategy: resolvedStrategy || null,
           mistake_tag: mistakeTag.trim() || null,
           is_expiry_day: isExpiryDay,
+          chart_image: chartImage,
           tax_breakdown: autoIndianTaxes
             ? taxEstimate
             : {
@@ -261,6 +323,7 @@ export function DayDetailDrawer({
       if (keepOpen && !editingEntry) {
         setGrossPnl("");
         setTurnoverOverride("");
+        setChartImage(null);
         setNotes("");
         setTagsInput("");
       } else {
@@ -268,6 +331,105 @@ export function DayDetailDrawer({
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleVoice = () => {
+    if (!speechSupported) return;
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    type SpeechRecCtor = new () => {
+      lang: string;
+      interimResults: boolean;
+      continuous: boolean;
+      onresult: ((e: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+      onerror: ((e: { error?: string }) => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecCtor;
+      webkitSpeechRecognition?: SpeechRecCtor;
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) return;
+
+    const rec = new Rec();
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.continuous = false;
+
+    rec.onresult = (event) => {
+      let fullText = "";
+      let isFinal = false;
+      for (let i = 0; i < event.results.length; i++) {
+        fullText += event.results[i][0].transcript + " ";
+        if (event.results[i].isFinal) isFinal = true;
+      }
+      const trimmed = fullText.trim();
+      setVoiceTranscript(trimmed);
+
+      if (isFinal && trimmed) {
+        const parsed = parseVoiceTradeTranscript(trimmed);
+        if (parsed.brokerName) {
+          const matchBroker = brokers.find(
+            (b) => b.broker_name === parsed.brokerName,
+          );
+          if (matchBroker) setBrokerId(matchBroker.id);
+        }
+        setSegment(parsed.segment);
+        if (parsed.grossPnl !== null) setGrossPnl(String(parsed.grossPnl));
+        if (parsed.marginUsed !== null) {
+          setMarginUsed(String(parsed.marginUsed));
+        }
+        if (parsed.turnover !== null) {
+          setTurnoverOverride(String(parsed.turnover));
+        }
+        if (parsed.strategy) {
+          setStrategySelect(parsed.strategy);
+          setCustomStrategy("");
+        }
+        setNotes(parsed.notes);
+        setVoiceHint(
+          `Parsed: ${parsed.symbol} · ${parsed.lots} Lot (${parsed.qty} Qty)${
+            parsed.grossPnl !== null
+              ? ` · Gross ${formatINR(parsed.grossPnl, { showSign: true })}`
+              : ""
+          }`,
+        );
+      }
+    };
+
+    rec.onerror = (err) => {
+      setVoiceHint(`Voice error: ${err.error || "microphone unavailable"}`);
+      setIsListening(false);
+    };
+
+    rec.onend = () => {
+      setIsListening(false);
+    };
+
+    recognitionRef.current = rec;
+    setVoiceTranscript("");
+    setVoiceHint("");
+    setIsListening(true);
+    rec.start();
+  };
+
+  const handleChartFileChange = async (file: File | undefined) => {
+    if (!file || !file.type.startsWith("image/")) return;
+    setChartBusy(true);
+    try {
+      const compressed = await compressChartImage(file, 1000, 0.7);
+      setChartImage(compressed);
+    } finally {
+      setChartBusy(false);
     }
   };
 
@@ -407,6 +569,67 @@ export function DayDetailDrawer({
 
           {tab === "TRADE" && (
             <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#1C212C] dark:bg-[#10131A]">
+              {/* Voice-to-Log Bar (Free Browser Web Speech API en-IN) */}
+              <div className="rounded-xl border border-emerald-200/80 bg-white p-3 dark:border-[#00D09C]/25 dark:bg-[#0B0E14]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      Voice-to-Log Trade (Free · en-IN)
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      Try: &quot;NIFTY 26000 Call 1 lot buy 81.10 sell 85.70 ORB strategy Groww&quot;
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!speechSupported}
+                    onClick={handleToggleVoice}
+                    title={
+                      speechSupported
+                        ? isListening
+                          ? "Click to stop listening"
+                          : "Speak trade details to auto-fill"
+                        : "SpeechRecognition not supported in this browser (use Chrome or Edge)"
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      !speechSupported
+                        ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-500"
+                        : isListening
+                        ? "animate-pulse border border-red-400 bg-red-600 text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]"
+                        : "border border-emerald-300 bg-emerald-50 text-emerald-700 shadow-[0_0_14px_rgba(16,185,129,0.2)] hover:bg-emerald-100 dark:border-[#00D09C]/45 dark:bg-[#00D09C]/12 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                    }`}
+                  >
+                    {isListening ? (
+                      <>
+                        <MicOff className="h-3.5 w-3.5" />
+                        <span>Listening...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>Speak Trade</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {(voiceTranscript || voiceHint) && (
+                  <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-[11px] dark:border-[#181D27]">
+                    {voiceTranscript && (
+                      <p className="italic text-slate-700 dark:text-slate-300">
+                        &ldquo;{voiceTranscript}&rdquo;
+                      </p>
+                    )}
+                    {voiceHint && (
+                      <p className="font-num font-medium text-emerald-700 dark:text-[#00D09C]">
+                        {voiceHint}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Broker
@@ -685,6 +908,48 @@ export function DayDetailDrawer({
                   placeholder="NIFTY 26000 CE breakout"
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
                 />
+              </div>
+
+              {/* Trade Setup Chart Screenshot Vault */}
+              <div className="rounded-xl border border-slate-200 bg-white p-3 dark:border-[#1C212C] dark:bg-[#0B0E14]">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+                    <ImageIcon className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+                    <span>Trade Chart Screenshot (Optional · Paste Ctrl+V)</span>
+                  </span>
+                  {chartImage && (
+                    <button
+                      type="button"
+                      onClick={() => setChartImage(null)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+                    >
+                      <X className="h-3 w-3" /> Remove
+                    </button>
+                  )}
+                </div>
+
+                {chartImage ? (
+                  <img
+                    src={chartImage}
+                    alt="Trade chart setup attachment"
+                    className="max-h-40 w-full rounded-lg border border-slate-200 bg-black/5 object-contain dark:border-[#222835] dark:bg-black/40"
+                  />
+                ) : (
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs text-slate-600 transition hover:border-indigo-400 dark:border-[#242B3A] dark:bg-[#10131A] dark:text-slate-400">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>
+                      {chartBusy
+                        ? "Compressing chart..."
+                        : "Upload TradingView / Broker chart or press Ctrl+V"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => handleChartFileChange(e.target.files?.[0])}
+                    />
+                  </label>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
