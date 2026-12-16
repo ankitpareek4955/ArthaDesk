@@ -5,7 +5,11 @@ import {
   DEMO_LEDGER_ENTRIES,
   DEMO_USER_ID,
 } from "../data/demoData";
-import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
+import {
+  formatSupabaseError,
+  isSupabaseConfigured,
+  supabase,
+} from "../lib/supabaseClient";
 import {
   BROKER_ORDER,
   type BrokerAccount,
@@ -24,17 +28,51 @@ interface StoredDemoState {
   entries: LedgerEntry[];
 }
 
-function getErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) return err.message;
-  if (
-    typeof err === "object" &&
-    err !== null &&
-    "message" in err &&
-    typeof (err as { message?: unknown }).message === "string"
-  ) {
-    return (err as { message: string }).message;
+async function ensureSupabaseBrokers(
+  activeUserId: string,
+): Promise<BrokerAccount[]> {
+  if (!supabase) return [];
+
+  let { data: brokerRows, error: brokerErr } = await supabase
+    .from("broker_accounts")
+    .select("*")
+    .eq("user_id", activeUserId);
+
+  if (brokerErr) throw brokerErr;
+
+  const existingNames = new Set(
+    (brokerRows ?? []).map((b) => b.broker_name as BrokerName),
+  );
+  const missingBrokers = BROKER_ORDER.filter(
+    (name) => !existingNames.has(name),
+  ).map((broker_name) => ({
+    user_id: activeUserId,
+    broker_name,
+    is_primary: broker_name === "Groww",
+    initial_capital: 0,
+    margin_utilized: 0,
+  }));
+
+  if (missingBrokers.length > 0) {
+    const { error: upsertErr } = await supabase
+      .from("broker_accounts")
+      .upsert(missingBrokers, {
+        onConflict: "user_id,broker_name",
+        ignoreDuplicates: true,
+      });
+
+    if (upsertErr) throw upsertErr;
+
+    const { data: reloadedBrokers, error: reloadErr } = await supabase
+      .from("broker_accounts")
+      .select("*")
+      .eq("user_id", activeUserId);
+
+    if (reloadErr) throw reloadErr;
+    brokerRows = reloadedBrokers ?? [];
   }
-  return fallback;
+
+  return normalizeBrokerRows((brokerRows ?? []) as BrokerAccount[]);
 }
 
 function normalizeBrokerRows(rows: BrokerAccount[]): BrokerAccount[] {
@@ -162,48 +200,8 @@ export function useTradeLedger() {
       const task = (async () => {
         setDataLoading(true);
         try {
-          // 1. Fetch existing broker accounts for auth.uid()
-          let { data: brokerRows, error: brokerErr } = await supabase
-            .from("broker_accounts")
-            .select("*")
-            .eq("user_id", activeUser.id);
+          const normalizedBrokers = await ensureSupabaseBrokers(activeUser.id);
 
-          if (brokerErr) throw brokerErr;
-
-          // 2. Auto-seed any missing default brokers directly via RLS upsert
-          const existingNames = new Set(
-            (brokerRows ?? []).map((b) => b.broker_name as BrokerName),
-          );
-          const missingBrokers = BROKER_ORDER.filter(
-            (name) => !existingNames.has(name),
-          ).map((broker_name) => ({
-            user_id: activeUser.id,
-            broker_name,
-            is_primary: broker_name === "Groww",
-            initial_capital: 0,
-            margin_utilized: 0,
-          }));
-
-          if (missingBrokers.length > 0) {
-            const { error: upsertErr } = await supabase
-              .from("broker_accounts")
-              .upsert(missingBrokers, {
-                onConflict: "user_id,broker_name",
-                ignoreDuplicates: true,
-              });
-
-            if (upsertErr) throw upsertErr;
-
-            const { data: reloadedBrokers, error: reloadErr } = await supabase
-              .from("broker_accounts")
-              .select("*")
-              .eq("user_id", activeUser.id);
-
-            if (reloadErr) throw reloadErr;
-            brokerRows = reloadedBrokers ?? [];
-          }
-
-          // 3. Fetch user's ledger entries chronologically
           const { data: ledgerRows, error: ledgerErr } = await supabase
             .from("ledger_entries")
             .select("*")
@@ -213,12 +211,13 @@ export function useTradeLedger() {
 
           if (ledgerErr) throw ledgerErr;
 
-          setBrokers(normalizeBrokerRows((brokerRows ?? []) as BrokerAccount[]));
+          setBrokers(normalizedBrokers);
           setEntries(normalizeEntryRows((ledgerRows ?? []) as LedgerEntry[]));
         } catch (err) {
+          console.error("Failed to load Supabase ledger data:", err);
           notify(
             "error",
-            getErrorMessage(err, "Failed to load Supabase ledger data."),
+            formatSupabaseError(err, "Failed to load Supabase ledger data."),
           );
         } finally {
           setDataLoading(false);
@@ -338,7 +337,7 @@ export function useTradeLedger() {
         .single();
 
       if (error) {
-        notify("error", getErrorMessage(error, "Failed to save entry."));
+        notify("error", formatSupabaseError(error, "Failed to save entry."));
         throw error;
       }
 
@@ -400,7 +399,7 @@ export function useTradeLedger() {
         .single();
 
       if (error) {
-        notify("error", getErrorMessage(error, "Failed to update entry."));
+        notify("error", formatSupabaseError(error, "Failed to update entry."));
         throw error;
       }
 
@@ -426,7 +425,7 @@ export function useTradeLedger() {
         .eq("user_id", user.id);
 
       if (error) {
-        notify("error", getErrorMessage(error, "Failed to delete entry."));
+        notify("error", formatSupabaseError(error, "Failed to delete entry."));
         throw error;
       }
 
@@ -483,11 +482,11 @@ export function useTradeLedger() {
           entry_date: r.entry_date,
           entry_type: r.entry_type,
           segment: r.segment,
-          gross_amount: r.gross_amount,
-          charges: r.charges,
-          net_amount: r.net_amount,
+          gross_amount: Number(r.gross_amount.toFixed(2)),
+          charges: Number(Math.abs(r.charges).toFixed(2)),
+          net_amount: Number(r.net_amount.toFixed(2)),
           notes: r.notes,
-          tags: r.tags,
+          tags: Array.isArray(r.tags) ? r.tags : [],
           external_ref: r.external_ref,
           created_at: new Date().toISOString(),
         }));
@@ -499,30 +498,88 @@ export function useTradeLedger() {
         return created.length;
       }
 
-      const payload = nonDuplicates.map((r) => ({
-        user_id: user.id,
-        broker_id: brokerByName.get(r.broker_name) ?? primaryBroker?.id ?? "",
-        entry_date: r.entry_date,
-        entry_type: r.entry_type,
-        segment: r.segment,
-        gross_amount: r.gross_amount,
-        charges: r.charges,
-        net_amount: r.net_amount,
-        notes: r.notes,
-        tags: r.tags,
-        external_ref: r.external_ref,
-      }));
+      // Verify active Supabase session user & ensure broker_accounts (incl. Groww) exist
+      const { data: authData, error: authErr } = await supabase.auth.getUser();
+      if (authErr || !authData.user) {
+        const err = authErr ?? new Error("Active Supabase session not found.");
+        console.error("Supabase auth.getUser error during bulkImport:", err);
+        throw err;
+      }
+      const activeUserId = authData.user.id;
+
+      const ensuredBrokers = await ensureSupabaseBrokers(activeUserId);
+      setBrokers(ensuredBrokers);
+      const liveBrokerByName = new Map<BrokerName, string>(
+        ensuredBrokers.map((b) => [b.broker_name, b.id]),
+      );
+      const growwFallbackId =
+        liveBrokerByName.get("Groww") ?? ensuredBrokers[0]?.id;
+
+      if (!growwFallbackId) {
+        throw new Error("Could not locate or create Groww broker account.");
+      }
+
+      // Fetch existing external_ref values to deduplicate cleanly without hitting partial index ON CONFLICT
+      const { data: existingRefRows, error: refErr } = await supabase
+        .from("ledger_entries")
+        .select("broker_id, external_ref")
+        .eq("user_id", activeUserId)
+        .not("external_ref", "is", null);
+
+      if (refErr) {
+        console.error("Supabase existing refs check error:", refErr);
+        throw refErr;
+      }
+
+      const existingRefSet = new Set(
+        (existingRefRows ?? []).map(
+          (e) => `${e.broker_id}|${e.external_ref}`,
+        ),
+      );
+      const batchRefSet = new Set<string>();
+
+      // Build strict schema-matching rows (no UI-only fields)
+      const payload = nonDuplicates
+        .map((r) => {
+          const targetBrokerId =
+            liveBrokerByName.get(r.broker_name) ?? growwFallbackId;
+          const refKey = r.external_ref
+            ? `${targetBrokerId}|${r.external_ref}`
+            : null;
+          if (refKey && (existingRefSet.has(refKey) || batchRefSet.has(refKey))) {
+            return null;
+          }
+          if (refKey) batchRefSet.add(refKey);
+
+          return {
+            user_id: activeUserId,
+            broker_id: targetBrokerId,
+            entry_date: r.entry_date,
+            entry_type: r.entry_type,
+            segment: r.segment ?? null,
+            gross_amount: Number(r.gross_amount.toFixed(2)),
+            charges: Number(Math.abs(r.charges).toFixed(2)),
+            net_amount: Number(r.net_amount.toFixed(2)),
+            notes: r.notes || null,
+            tags: Array.isArray(r.tags) ? r.tags : [],
+            external_ref: r.external_ref || null,
+          };
+        })
+        .filter((row): row is NonNullable<typeof row> => row !== null);
+
+      if (payload.length === 0) {
+        notify("info", "All parsed rows already exist in Supabase.");
+        return 0;
+      }
 
       const { data, error } = await supabase
         .from("ledger_entries")
-        .upsert(payload, {
-          onConflict: "user_id,broker_id,external_ref",
-          ignoreDuplicates: true,
-        })
+        .insert(payload)
         .select();
 
       if (error) {
-        notify("error", getErrorMessage(error, "Bulk import failed."));
+        console.error("Supabase ledger_entries bulk insert error:", error);
+        notify("error", formatSupabaseError(error, "Bulk import failed."));
         throw error;
       }
 
@@ -557,7 +614,7 @@ export function useTradeLedger() {
         .eq("user_id", user.id);
 
       if (error) {
-        notify("error", getErrorMessage(error, "Failed to update margin."));
+        notify("error", formatSupabaseError(error, "Failed to update margin."));
         throw error;
       }
       setBrokers((prev) =>
@@ -660,7 +717,7 @@ export function useTradeLedger() {
         if (error) {
           notify(
             "error",
-            getErrorMessage(error, "Failed to update Groww balance."),
+            formatSupabaseError(error, "Failed to update Groww balance."),
           );
           throw error;
         }
@@ -718,38 +775,60 @@ export function useTradeLedger() {
       for (const b of parsed.brokers ?? []) {
         sourceBrokerNameById.set(b.id, b.broker_name);
       }
+      const ensuredBrokers = await ensureSupabaseBrokers(user.id);
       const targetBrokerIdByName = new Map<BrokerName, string>(
-        brokers.map((b) => [b.broker_name, b.id]),
+        ensuredBrokers.map((b) => [b.broker_name, b.id]),
       );
+      const fallbackBrokerId =
+        targetBrokerIdByName.get("Groww") ?? ensuredBrokers[0]?.id ?? "";
 
       if (mode === "replace") {
         await supabase.from("ledger_entries").delete().eq("user_id", user.id);
       }
 
-      const payload = parsed.entries.map((e) => {
-        const bName = sourceBrokerNameById.get(e.broker_id) ?? "Groww";
-        const targetBrokerId =
-          targetBrokerIdByName.get(bName) ?? primaryBroker?.id ?? "";
-        return {
-          user_id: user.id,
-          broker_id: targetBrokerId,
-          entry_date: e.entry_date,
-          entry_type: e.entry_type,
-          segment: e.segment,
-          gross_amount: Number(e.gross_amount),
-          charges: Number(e.charges),
-          net_amount: Number(e.net_amount),
-          notes: e.notes,
-          tags: Array.isArray(e.tags) ? e.tags : [],
-          external_ref: e.external_ref ?? `restore_${e.id}`,
-        };
-      });
+      const { data: existingRefs } = await supabase
+        .from("ledger_entries")
+        .select("broker_id, external_ref")
+        .eq("user_id", user.id)
+        .not("external_ref", "is", null);
 
-      const { error } = await supabase.from("ledger_entries").upsert(payload, {
-        onConflict: "user_id,broker_id,external_ref",
-        ignoreDuplicates: true,
-      });
-      if (error) throw error;
+      const seenRestoreRefs = new Set(
+        (existingRefs ?? []).map((r) => `${r.broker_id}|${r.external_ref}`),
+      );
+
+      const payload = parsed.entries
+        .map((e) => {
+          const bName = sourceBrokerNameById.get(e.broker_id) ?? "Groww";
+          const targetBrokerId =
+            targetBrokerIdByName.get(bName) ?? fallbackBrokerId;
+          const ref = e.external_ref ?? `restore_${e.id}`;
+          const key = `${targetBrokerId}|${ref}`;
+          if (seenRestoreRefs.has(key)) return null;
+          seenRestoreRefs.add(key);
+
+          return {
+            user_id: user.id,
+            broker_id: targetBrokerId,
+            entry_date: e.entry_date,
+            entry_type: e.entry_type,
+            segment: e.segment,
+            gross_amount: Number(e.gross_amount),
+            charges: Number(e.charges),
+            net_amount: Number(e.net_amount),
+            notes: e.notes,
+            tags: Array.isArray(e.tags) ? e.tags : [],
+            external_ref: ref,
+          };
+        })
+        .filter((row): row is NonNullable<typeof row> => row !== null);
+
+      if (payload.length > 0) {
+        const { error } = await supabase.from("ledger_entries").insert(payload);
+        if (error) {
+          console.error("Supabase restoreBackupJSON error:", error);
+          throw error;
+        }
+      }
 
       await fetchSupabaseData(user, true);
       notify("success", `Restored ${payload.length} entries to Supabase.`);

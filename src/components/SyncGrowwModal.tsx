@@ -10,6 +10,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { GrowwSnapshotInput } from "../hooks/useTradeLedger";
+import { formatSupabaseError } from "../lib/supabaseClient";
 import {
   SEGMENTS,
   type BrokerStats,
@@ -96,8 +97,9 @@ export function SyncGrowwModal({
       setSummaryMsg("");
       onClose();
     } catch (err) {
+      console.error("Groww P&L import save error:", err);
       setErrorMsg(
-        err instanceof Error ? err.message : "Failed to save imported trades.",
+        formatSupabaseError(err, "Failed to save imported trades."),
       );
     } finally {
       setBusy(false);
@@ -154,8 +156,9 @@ export function SyncGrowwModal({
       });
       onClose();
     } catch (err) {
+      console.error("Groww snapshot save error:", err);
       setErrorMsg(
-        err instanceof Error ? err.message : "Failed to save Groww snapshot.",
+        formatSupabaseError(err, "Failed to save Groww snapshot."),
       );
     } finally {
       setBusy(false);

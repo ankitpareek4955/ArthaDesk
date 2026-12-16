@@ -21,3 +21,30 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       },
     })
   : null;
+
+export function formatSupabaseError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  if (typeof err === "object" && err !== null) {
+    const obj = err as {
+      message?: unknown;
+      details?: unknown;
+      hint?: unknown;
+      code?: unknown;
+    };
+    const msg = typeof obj.message === "string" ? obj.message.trim() : "";
+    const details = typeof obj.details === "string" ? obj.details.trim() : "";
+    const hint = typeof obj.hint === "string" ? obj.hint.trim() : "";
+    const code = typeof obj.code === "string" ? obj.code.trim() : "";
+
+    if (msg) {
+      const parts = [msg];
+      if (details) parts.push(`Details: ${details}`);
+      if (hint) parts.push(`Hint: ${hint}`);
+      if (code) parts.push(`[${code}]`);
+      return parts.join(" · ");
+    }
+  }
+  return fallback;
+}

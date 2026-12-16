@@ -8,6 +8,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { formatSupabaseError } from "../lib/supabaseClient";
 import type {
   BrokerAccount,
   BrokerName,
@@ -80,13 +81,15 @@ export function ImportBackupModal({
 
   const handleCommitImport = async () => {
     setBusy(true);
+    setErrorMsg("");
     try {
       await onBulkImport(parsedRows);
       setParsedRows([]);
       setSummaryMsg("");
       onClose();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Import failed.");
+      console.error("Broker report import error:", err);
+      setErrorMsg(formatSupabaseError(err, "Import failed."));
     } finally {
       setBusy(false);
     }
@@ -129,8 +132,9 @@ export function ImportBackupModal({
       await onRestoreBackup(text, restoreMode);
       onClose();
     } catch (err) {
+      console.error("JSON restore error:", err);
       setErrorMsg(
-        err instanceof Error ? err.message : "Failed to restore JSON backup.",
+        formatSupabaseError(err, "Failed to restore JSON backup."),
       );
     } finally {
       setBusy(false);

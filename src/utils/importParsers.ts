@@ -116,6 +116,7 @@ export async function parseBrokerReportFile(
 
   const parsedRows: ParsedImportRow[] = [];
   const sheetsProcessed: string[] = [];
+  const fileRefCounts = new Map<string, number>();
 
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
@@ -265,11 +266,16 @@ export async function parseBrokerReportFile(
 
       const qtyText = qtyIdx >= 0 && row[qtyIdx] ? ` (Qty: ${row[qtyIdx]})` : "";
       const notes = `${symbolRaw}${qtyText} — Imported ${brokerName} report`;
-      const externalRef = `import_${brokerName.toLowerCase().replace(/\s+/g, "_")}_${isoDate}_${symbolRaw.replace(/[^a-zA-Z0-9]/g, "")}_${grossRounded}`;
+      const baseRef = `import_${brokerName.toLowerCase().replace(/\s+/g, "_")}_${isoDate}_${symbolRaw.replace(/[^a-zA-Z0-9]/g, "")}_${grossRounded}`;
+      const occ = (fileRefCounts.get(baseRef) ?? 0) + 1;
+      fileRefCounts.set(baseRef, occ);
+      const externalRef = `${baseRef}_${occ}`;
       const fallbackSig = `${isoDate}|${segment}|${grossRounded.toFixed(2)}|${notes.slice(0, 40)}`;
 
       const isDuplicate =
-        existingSignatures.has(externalRef) || existingSignatures.has(fallbackSig);
+        existingSignatures.has(externalRef) ||
+        existingSignatures.has(baseRef) ||
+        existingSignatures.has(fallbackSig);
 
       parsedRows.push({
         entry_date: isoDate,
