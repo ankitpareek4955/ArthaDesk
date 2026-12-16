@@ -12,6 +12,14 @@ import {
   formatPct,
   getTodayIST,
 } from "../utils/formatters";
+import {
+  formatWeekRangeLabel,
+  getISOWeekNumber,
+  getMondayOfDateISO,
+  getWeekEndISO,
+} from "../utils/timeframeBoards";
+
+export type ShareCardScope = "OVERALL" | "TODAY" | "MONTH" | "WEEK";
 
 interface SharePnlCardModalProps {
   isOpen: boolean;
@@ -20,7 +28,8 @@ interface SharePnlCardModalProps {
   activeFilter: BrokerFilter;
   calYear: number;
   calMonth: number;
-  initialScope?: "TODAY" | "MONTH";
+  weekStartISO?: string;
+  initialScope?: ShareCardScope;
 }
 
 function drawRoundedRect(
@@ -47,9 +56,10 @@ export function SharePnlCardModal({
   activeFilter,
   calYear,
   calMonth,
+  weekStartISO,
   initialScope = "MONTH",
 }: SharePnlCardModalProps) {
-  const [scope, setScope] = useState<"TODAY" | "MONTH">(initialScope);
+  const [scope, setScope] = useState<ShareCardScope>(initialScope);
   const [privacyMode, setPrivacyMode] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -58,6 +68,10 @@ export function SharePnlCardModal({
   }, [isOpen, initialScope]);
 
   const todayIST = getTodayIST();
+  const activeWeekStart = weekStartISO ?? getMondayOfDateISO(todayIST);
+  const activeWeekEnd = getWeekEndISO(activeWeekStart);
+  const weekRangeLabel = formatWeekRangeLabel(activeWeekStart);
+  const weekNum = getISOWeekNumber(activeWeekStart);
   const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
   const monthLabel = useMemo(() => {
     return new Date(Date.UTC(calYear, calMonth, 1)).toLocaleDateString(
@@ -70,7 +84,11 @@ export function SharePnlCardModal({
     const trades = enrichedEntries.filter((e) => {
       if (e.entry_type !== "TRADE") return false;
       if (activeFilter !== "ALL" && e.broker_name !== activeFilter) return false;
+      if (scope === "OVERALL") return true;
       if (scope === "TODAY") return e.entry_date === todayIST;
+      if (scope === "WEEK") {
+        return e.entry_date >= activeWeekStart && e.entry_date <= activeWeekEnd;
+      }
       return e.entry_date.startsWith(monthPrefix);
     });
 
@@ -121,9 +139,26 @@ export function SharePnlCardModal({
       bestStrategy,
       brokerNames,
       periodTitle:
-        scope === "TODAY" ? `Today · ${formatDateIN(todayIST)}` : monthLabel,
+        scope === "OVERALL"
+          ? "All-Time Trading Record"
+          : scope === "TODAY"
+            ? `Today · ${formatDateIN(todayIST)}`
+            : scope === "WEEK"
+              ? `Week ${weekNum} · ${weekRangeLabel}`
+              : monthLabel,
     };
-  }, [enrichedEntries, activeFilter, scope, todayIST, monthPrefix, monthLabel]);
+  }, [
+    enrichedEntries,
+    activeFilter,
+    scope,
+    todayIST,
+    activeWeekStart,
+    activeWeekEnd,
+    weekNum,
+    weekRangeLabel,
+    monthPrefix,
+    monthLabel,
+  ]);
 
   // Render crisp 1200x675 canvas card whenever stats or privacyMode changes
   useEffect(() => {
@@ -383,28 +418,50 @@ export function SharePnlCardModal({
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {/* Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A]">
-            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-[#222835] dark:bg-[#0B0E14]">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-[#222835] dark:bg-[#0B0E14]">
               <button
                 type="button"
-                onClick={() => setScope("TODAY")}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                  scope === "TODAY"
+                onClick={() => setScope("OVERALL")}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                  scope === "OVERALL"
                     ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
                     : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 }`}
               >
-                Today&apos;s Summary
+                All-Time
               </button>
               <button
                 type="button"
                 onClick={() => setScope("MONTH")}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
                   scope === "MONTH"
                     ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
                     : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 }`}
               >
                 {monthLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope("WEEK")}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                  scope === "WEEK"
+                    ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                Week {weekNum}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope("TODAY")}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                  scope === "TODAY"
+                    ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                Today
               </button>
             </div>
 

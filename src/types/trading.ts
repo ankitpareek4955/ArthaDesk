@@ -2,6 +2,8 @@ export type BrokerName = "Groww" | "Upstox" | "Angel One" | "Zerodha";
 
 export type BrokerFilter = "ALL" | BrokerName;
 
+export type BoardTimeframe = "overall" | "monthly" | "weekly";
+
 export type EntryType = "TRADE" | "DEPOSIT" | "WITHDRAWAL" | "HOLIDAY";
 
 export type SegmentType =

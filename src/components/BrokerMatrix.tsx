@@ -10,6 +10,7 @@ interface BrokerMatrixProps {
   onSelectBroker: (filter: BrokerFilter) => void;
   onUpdateMargin: (brokerId: string, margin: number) => Promise<void>;
   onSyncBroker?: (broker: BrokerName) => void;
+  periodBadgeLabel?: string;
 }
 
 export function BrokerMatrix({
@@ -18,6 +19,7 @@ export function BrokerMatrix({
   onSelectBroker,
   onUpdateMargin,
   onSyncBroker,
+  periodBadgeLabel,
 }: BrokerMatrixProps) {
   const growwStats = stats.find((s) => s.broker.broker_name === "Groww");
   const [editingMargin, setEditingMargin] = useState(false);
@@ -194,7 +196,14 @@ export function BrokerMatrix({
                   {formatINR(s.withdrawals, { compact: true })}
                 </span>
 
-                <span className="text-slate-500">Net Realized P&amp;L</span>
+                <span className="text-slate-500">
+                  Net Realized P&amp;L
+                  {periodBadgeLabel && periodBadgeLabel !== "ALL TIME" ? (
+                    <span className="ml-1 font-num text-[9px] uppercase text-slate-400">
+                      ({periodBadgeLabel})
+                    </span>
+                  ) : null}
+                </span>
                 <span
                   className={`font-num text-right font-semibold ${
                     isPnlPositive

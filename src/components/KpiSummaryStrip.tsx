@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import type { BrokerFilter, BrokerStats, KpiSummary } from "../types/trading";
+import type {
+  BoardTimeframe,
+  BrokerFilter,
+  BrokerStats,
+  KpiSummary,
+} from "../types/trading";
 import { formatINR, formatPct } from "../utils/formatters";
 import { BrokerBadge } from "./BrokerBadge";
 
@@ -8,14 +13,42 @@ interface KpiSummaryStripProps {
   kpi: KpiSummary;
   brokerStats: BrokerStats[];
   activeFilter: BrokerFilter;
+  timeframe?: BoardTimeframe;
+  periodBadgeLabel?: string;
+  periodCapitalFlow?: number;
 }
 
 export function KpiSummaryStrip({
   kpi,
   brokerStats,
   activeFilter,
+  timeframe = "overall",
+  periodBadgeLabel = "ALL TIME",
+  periodCapitalFlow,
 }: KpiSummaryStripProps) {
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const breakdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showBreakdown) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        breakdownRef.current &&
+        !breakdownRef.current.contains(e.target as Node)
+      ) {
+        setShowBreakdown(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowBreakdown(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [showBreakdown]);
 
   const isProfit = kpi.netTradingPnl >= 0;
   const isRomProfit = kpi.returnOnMarginPct >= 0;
@@ -24,7 +57,10 @@ export function KpiSummaryStrip({
   return (
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {/* 1. Total Balance & Trading Capital */}
-      <div className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none">
+      <div
+        ref={breakdownRef}
+        className="relative rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none"
+      >
         <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-slate-500">
           <span>Balance &amp; Trading Capital</span>
           <button
@@ -46,16 +82,30 @@ export function KpiSummaryStrip({
         </p>
 
         <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#1A1F29]">
-          <span className="font-num text-indigo-600 dark:text-indigo-300">
-            Cap {formatINR(kpi.tradingCapital, { decimals: 0 })}
-          </span>
-          <span className="font-num text-slate-500 dark:text-slate-400">
-            Free {formatINR(kpi.availableFreeCash, { decimals: 0 })}
-          </span>
+          {timeframe !== "overall" && periodCapitalFlow !== undefined ? (
+            <>
+              <span className="font-num text-indigo-600 dark:text-indigo-300">
+                Period Flow{" "}
+                {formatINR(periodCapitalFlow, { showSign: true, decimals: 0 })}
+              </span>
+              <span className="font-num text-slate-500 dark:text-slate-400">
+                Active Cap {formatINR(kpi.tradingCapital, { decimals: 0 })}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-num text-indigo-600 dark:text-indigo-300">
+                Cap {formatINR(kpi.tradingCapital, { decimals: 0 })}
+              </span>
+              <span className="font-num text-slate-500 dark:text-slate-400">
+                Free {formatINR(kpi.availableFreeCash, { decimals: 0 })}
+              </span>
+            </>
+          )}
         </div>
 
         {showBreakdown && (
-          <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-[#262D3D] dark:bg-[#131720] dark:shadow-2xl">
+          <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-[#262D3D] dark:bg-[#131720] dark:shadow-2xl">
             <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Capital &amp; Balance by Broker
             </p>
@@ -113,10 +163,15 @@ export function KpiSummaryStrip({
 
       {/* 3. Net Won After Taxes */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Net Won After Taxes
-          </span>
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              Net Won After Taxes
+            </span>
+            <span className="font-num rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+              {periodBadgeLabel}
+            </span>
+          </div>
           <span
             className={`font-num rounded px-1.5 py-0.5 text-[11px] font-semibold ${
               isProfit

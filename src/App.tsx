@@ -4,6 +4,8 @@ import {
   AlertOctagon,
   ArrowDownUp,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   Info,
   Plus,
@@ -25,11 +27,16 @@ import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
 import { LotRiskCalcModal } from "./components/LotRiskCalcModal";
+import { MonthlyBoardStrip } from "./components/MonthlyBoardStrip";
 import { RiskRulesModal } from "./components/RiskRulesModal";
-import { SharePnlCardModal } from "./components/SharePnlCardModal";
+import {
+  SharePnlCardModal,
+  type ShareCardScope,
+} from "./components/SharePnlCardModal";
 import { SyncBrokersModal } from "./components/SyncGrowwModal";
 import { TaxCaReportModal } from "./components/TaxCaReportModal";
 import { TradingCalendar } from "./components/TradingCalendar";
+import { WeeklyBoardPanel } from "./components/WeeklyBoardPanel";
 import {
   useTradeLedger,
   type NewEntryInput,
@@ -37,6 +44,7 @@ import {
 } from "./hooks/useTradeLedger";
 import { LandingPage } from "./pages/LandingPage";
 import type {
+  BoardTimeframe,
   BrokerFilter,
   BrokerName,
   EnrichedLedgerEntry,
@@ -51,13 +59,21 @@ import {
   buildMonthlyPnl,
   buildSegmentContribution,
   buildStrategyPerformance,
-  computeBrokerStats,
-  computeKpiSummary,
   enrichLedgerEntries,
 } from "./utils/ledgerAnalytics";
+import {
+  addDaysISO,
+  buildMonthlyBoardSummary,
+  buildWeeklyBoardSummary,
+  computeScopedBoardStats,
+  formatWeekRangeLabel,
+  getMondayOfDateISO,
+  getMonthRangeInfo,
+} from "./utils/timeframeBoards";
 
 const DEMO_GATE_KEY = "tradeledger_in_entered_demo";
 const HAMMER_FX_KEY = "arthadesk_hammer_fx";
+const BOARD_TIMEFRAME_KEY = "arthadesk_board_timeframe";
 const DEFAULT_RISK_RULES: RiskRulesConfig = {
   enabled: true,
   maxDailyLoss: 1500,
@@ -149,11 +165,47 @@ export function App() {
   const [lotCalcModalOpen, setLotCalcModalOpen] = useState(false);
   const [taxReportModalOpen, setTaxReportModalOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
-  const [shareCardScope, setShareCardScope] = useState<"TODAY" | "MONTH">(
-    "MONTH",
+  const [shareCardScope, setShareCardScope] =
+    useState<ShareCardScope>("MONTH");
+
+  const [timeframe, setTimeframe] = useState<BoardTimeframe>(() => {
+    try {
+      const saved = sessionStorage.getItem(BOARD_TIMEFRAME_KEY);
+      if (saved === "overall" || saved === "monthly" || saved === "weekly") {
+        return saved;
+      }
+    } catch {
+      // Ignore storage limits
+    }
+    return "overall";
+  });
+
+  const [weekStartISO, setWeekStartISO] = useState<string>(() =>
+    getMondayOfDateISO(todayIST),
   );
 
-  const handleOpenShareCard = (scope: "TODAY" | "MONTH" = "MONTH") => {
+  const handleTimeframeChange = (next: BoardTimeframe) => {
+    setTimeframe(next);
+    try {
+      sessionStorage.setItem(BOARD_TIMEFRAME_KEY, next);
+    } catch {
+      // Ignore storage limits
+    }
+  };
+
+  const handleStepMonth = (delta: number) => {
+    const dt = new Date(Date.UTC(calYear, calMonth + delta, 1));
+    setCalYear(dt.getUTCFullYear());
+    setCalMonth(dt.getUTCMonth());
+  };
+
+  const handleResetToCurrentMonth = () => {
+    const [y, m] = getTodayIST().split("-").map(Number);
+    setCalYear(y);
+    setCalMonth(m - 1);
+  };
+
+  const handleOpenShareCard = (scope: ShareCardScope = "MONTH") => {
     setShareCardScope(scope);
     setShareCardOpen(true);
   };
@@ -204,19 +256,50 @@ export function App() {
     [brokers, entries],
   );
 
-  const brokerStats = useMemo(
-    () => computeBrokerStats(brokers, entries),
-    [brokers, entries],
-  );
-
-  const kpi = useMemo(
-    () => computeKpiSummary(brokers, entries, activeFilter),
-    [brokers, entries, activeFilter],
+  const {
+    kpi,
+    brokerStats,
+    periodCapitalFlow,
+    periodBadgeLabel,
+  } = useMemo(
+    () =>
+      computeScopedBoardStats({
+        brokers,
+        entries,
+        activeFilter,
+        timeframe,
+        calYear,
+        calMonth,
+        weekStartISO,
+      }),
+    [brokers, entries, activeFilter, timeframe, calYear, calMonth, weekStartISO],
   );
 
   const dailyMap = useMemo(
     () => buildDailyCellMap(enrichedEntries, activeFilter),
     [enrichedEntries, activeFilter],
+  );
+
+  const monthlyBoardSummary = useMemo(
+    () =>
+      buildMonthlyBoardSummary(enrichedEntries, activeFilter, calYear, calMonth),
+    [enrichedEntries, activeFilter, calYear, calMonth],
+  );
+
+  const weeklyBoardSummary = useMemo(
+    () =>
+      buildWeeklyBoardSummary(
+        enrichedEntries,
+        dailyMap,
+        activeFilter,
+        weekStartISO,
+      ),
+    [enrichedEntries, dailyMap, activeFilter, weekStartISO],
+  );
+
+  const monthRangeInfo = useMemo(
+    () => getMonthRangeInfo(calYear, calMonth),
+    [calYear, calMonth],
   );
 
   const equityCurve = useMemo(
@@ -605,25 +688,135 @@ export function App() {
         {activeView !== "LEDGER" && (
           <div className="space-y-3">
             {activeView === "OVERVIEW" && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Desk Overview ·{" "}
-                  {activeFilter === "ALL" ? "All Brokers Combined" : activeFilter}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleOpenShareCard("TODAY")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  <span>Share P&amp;L Card</span>
-                </button>
+              <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Desk Overview ·{" "}
+                    {activeFilter === "ALL"
+                      ? "All Brokers Combined"
+                      : activeFilter}
+                  </span>
+                </div>
+
+                {/* Timeframe Board Switcher (Overall | Monthly | Weekly) + Inline Period Navigator */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-[#1E2430] dark:bg-[#0D1017]">
+                    {(
+                      [
+                        { id: "overall", label: "Overall" },
+                        { id: "monthly", label: "Monthly" },
+                        { id: "weekly", label: "Weekly" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleTimeframeChange(opt.id)}
+                        className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                          timeframe === opt.id
+                            ? "bg-white text-slate-900 shadow-sm dark:bg-[#181D27] dark:text-[#00D09C]"
+                            : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {timeframe === "monthly" && (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs dark:border-[#1E2430] dark:bg-[#10131A]">
+                      <button
+                        type="button"
+                        onClick={() => handleStepMonth(-1)}
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        aria-label="Previous Month"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="font-num min-w-[110px] text-center font-semibold text-slate-800 dark:text-slate-200">
+                        {monthRangeInfo.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleStepMonth(1)}
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        aria-label="Next Month"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetToCurrentMonth}
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:text-slate-900 dark:border-[#242B3A] dark:bg-[#151A24] dark:text-slate-300 dark:hover:text-white"
+                      >
+                        This Month
+                      </button>
+                    </div>
+                  )}
+
+                  {timeframe === "weekly" && (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs dark:border-[#1E2430] dark:bg-[#10131A]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeekStartISO((prev) => addDaysISO(prev, -7))
+                        }
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        aria-label="Previous Week"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="font-num min-w-[138px] text-center font-semibold text-slate-800 dark:text-slate-200">
+                        {formatWeekRangeLabel(weekStartISO)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeekStartISO((prev) => addDaysISO(prev, 7))
+                        }
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        aria-label="Next Week"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeekStartISO(getMondayOfDateISO(getTodayIST()))
+                        }
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:text-slate-900 dark:border-[#242B3A] dark:bg-[#151A24] dark:text-slate-300 dark:hover:text-white"
+                      >
+                        This Week
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeScope: ShareCardScope =
+                        timeframe === "overall"
+                          ? "OVERALL"
+                          : timeframe === "monthly"
+                            ? "MONTH"
+                            : "WEEK";
+                      handleOpenShareCard(activeScope);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Share P&amp;L Card</span>
+                  </button>
+                </div>
               </div>
             )}
             <KpiSummaryStrip
               kpi={kpi}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
+              timeframe={timeframe}
+              periodBadgeLabel={periodBadgeLabel}
+              periodCapitalFlow={periodCapitalFlow}
             />
           </div>
         )}
@@ -636,7 +829,25 @@ export function App() {
               onSelectBroker={setActiveFilter}
               onUpdateMargin={updateBrokerMargin}
               onSyncBroker={handleOpenSyncBroker}
+              periodBadgeLabel={periodBadgeLabel}
             />
+
+            {timeframe === "monthly" && (
+              <MonthlyBoardStrip
+                summary={monthlyBoardSummary}
+                onSelectWeek={(ws) => {
+                  setWeekStartISO(ws);
+                  handleTimeframeChange("weekly");
+                }}
+              />
+            )}
+
+            {timeframe === "weekly" && (
+              <WeeklyBoardPanel
+                summary={weeklyBoardSummary}
+                onSelectDay={handleOpenDayDrawer}
+              />
+            )}
 
             <TradingCalendar
               year={calYear}
@@ -804,6 +1015,7 @@ export function App() {
         activeFilter={activeFilter}
         calYear={calYear}
         calMonth={calMonth}
+        weekStartISO={weekStartISO}
         initialScope={shareCardScope}
       />
       </div>
