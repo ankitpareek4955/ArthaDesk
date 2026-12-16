@@ -5,6 +5,7 @@ import {
   Download,
   FileSpreadsheet,
   RotateCcw,
+  Scale,
   Upload,
   X,
 } from "lucide-react";
@@ -33,6 +34,7 @@ interface ImportBackupModalProps {
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
   onRestoreBackup: (rawJson: string, mode: "merge" | "replace") => Promise<void>;
   onResetDemo: () => void;
+  onOpenTaxReport?: () => void;
 }
 
 type ModalTab = "GROWW" | "SECONDARY" | "BACKUP";
@@ -47,6 +49,7 @@ export function ImportBackupModal({
   onBulkImport,
   onRestoreBackup,
   onResetDemo,
+  onOpenTaxReport,
 }: ImportBackupModalProps) {
   const [tab, setTab] = useState<ModalTab>("GROWW");
   const [secondaryBroker, setSecondaryBroker] = useState<BrokerName>("Zerodha");
@@ -416,6 +419,30 @@ export function ImportBackupModal({
                   </button>
                 </div>
               </div>
+
+              {onOpenTaxReport && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-500/30 dark:bg-amber-500/[0.06]">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      ITR-3 F&amp;O Turnover &amp; CA Tax Statement
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                      Filter by Financial Year (1 Apr – 31 Mar) &amp; broker, compute Σ|P&amp;L| turnover, and export CA CSV or printable PDF.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenTaxReport();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
+                  >
+                    <Scale className="h-3.5 w-3.5" />
+                    Open Tax / CA Export
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-[#1C212C] dark:bg-[#10131A]">
                 <div className="flex flex-wrap items-center justify-between gap-2">

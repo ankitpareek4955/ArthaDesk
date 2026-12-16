@@ -8,6 +8,24 @@ interface ActiveBurst {
   id: number;
   x: number;
   y: number;
+  forced?: boolean;
+}
+
+export function triggerHammerBuzzerAlert(options?: {
+  x?: number;
+  y?: number;
+  force?: boolean;
+}) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent("arthadesk:hammer-buzzer", {
+      detail: {
+        x: options?.x ?? window.innerWidth / 2,
+        y: options?.y ?? Math.min(220, window.innerHeight * 0.3),
+        force: options?.force ?? true,
+      },
+    }),
+  );
 }
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -196,13 +214,60 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
   const nextIdRef = useRef(1);
   const timerRef = useRef<number | null>(null);
 
+  const spawnBurst = useRef<(x: number, y: number, forced?: boolean) => void>(
+    () => {},
+  );
+
+  spawnBurst.current = (x: number, y: number, forced = false) => {
+    const id = nextIdRef.current++;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+
+    setActiveBurst({ id, x, y, forced });
+    playHammerBuzzerSound();
+
+    timerRef.current = window.setTimeout(() => {
+      setActiveBurst((curr) => (curr?.id === id ? null : curr));
+      timerRef.current = null;
+    }, 2700);
+  };
+
+  useEffect(() => {
+    const handleCustomTrigger = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{ x?: number; y?: number; force?: boolean }>
+      ).detail;
+      const force = Boolean(detail?.force);
+      if (!enabled && !force) return;
+
+      const pad = 130;
+      const rawX = detail?.x ?? window.innerWidth / 2;
+      const rawY = detail?.y ?? Math.min(220, window.innerHeight * 0.3);
+      const x = Math.min(
+        Math.max(pad, window.innerWidth - pad),
+        Math.max(pad, rawX),
+      );
+      const y = Math.min(
+        Math.max(pad, window.innerHeight - pad),
+        Math.max(pad, rawY),
+      );
+      spawnBurst.current(x, y, force);
+    };
+
+    window.addEventListener("arthadesk:hammer-buzzer", handleCustomTrigger);
+    return () => {
+      window.removeEventListener("arthadesk:hammer-buzzer", handleCustomTrigger);
+    };
+  }, [enabled]);
+
   useEffect(() => {
     if (!enabled) {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      setActiveBurst(null);
+      setActiveBurst((curr) => (curr?.forced ? curr : null));
       return;
     }
 
@@ -211,19 +276,7 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
       if (!matched) return;
 
       const { x, y } = clampToViewport(e.clientX, e.clientY, matched);
-      const id = nextIdRef.current++;
-
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-
-      setActiveBurst({ id, x, y });
-      playHammerBuzzerSound();
-
-      timerRef.current = window.setTimeout(() => {
-        setActiveBurst((curr) => (curr?.id === id ? null : curr));
-        timerRef.current = null;
-      }, 2700);
+      spawnBurst.current(x, y, false);
     };
 
     document.addEventListener("click", handleCaptureClick, true);
@@ -241,7 +294,7 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
     };
   }, []);
 
-  if (!enabled || !activeBurst) return null;
+  if (!activeBurst || (!enabled && !activeBurst.forced)) return null;
 
   return (
     <div

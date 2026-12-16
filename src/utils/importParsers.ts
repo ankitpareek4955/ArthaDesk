@@ -9,6 +9,7 @@ import type {
 } from "../types/trading";
 import { estimateGrowwCharges } from "./growwCharges";
 import { detectIndexSpec } from "./growwScreenshotParser";
+import { inferExpiryDay } from "./ledgerAnalytics";
 
 const round2 = (n: number) => Number((Number.isFinite(n) ? n : 0).toFixed(2));
 
@@ -434,6 +435,12 @@ export async function parseBrokerReportFile(
       net_amount: netRounded,
       margin_used: marginUsed,
       strategy: "",
+      mistake_tag: "",
+      is_expiry_day: inferExpiryDay({
+        date: isoDate,
+        segment,
+        text: symbolRaw,
+      }),
       tax_breakdown: taxBreakdown,
       notes,
       tags: [brokerTag],
@@ -759,6 +766,8 @@ export function exportLedgerToCSV(entries: EnrichedLedgerEntry[]): string {
     "Type",
     "Segment",
     "Strategy",
+    "Mistake Tag",
+    "Expiry Day",
     "Margin Used (INR)",
     "Gross Amount (INR)",
     "Charges (INR)",
@@ -784,6 +793,8 @@ export function exportLedgerToCSV(entries: EnrichedLedgerEntry[]): string {
         e.entry_type,
         e.segment ?? "",
         e.strategy ?? "",
+        e.mistake_tag ?? "",
+        e.is_expiry_day ? "Yes" : "No",
         e.margin_used ? e.margin_used.toFixed(2) : "0.00",
         e.gross_amount.toFixed(2),
         e.charges.toFixed(2),

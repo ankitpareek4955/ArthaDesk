@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  MISTAKE_TAGS,
   SEGMENTS,
   STRATEGY_PRESETS,
   type BrokerAccount,
@@ -20,6 +21,7 @@ import {
 import type { NewEntryInput } from "../hooks/useTradeLedger";
 import { formatDateIN, formatINR, formatPct } from "../utils/formatters";
 import { estimateGrowwCharges } from "../utils/growwCharges";
+import { inferExpiryDay } from "../utils/ledgerAnalytics";
 import {
   PRELOADED_NSE_HOLIDAYS,
   lookupPreloadedHoliday,
@@ -68,6 +70,9 @@ export function DayDetailDrawer({
     STRATEGY_PRESETS[0],
   );
   const [customStrategy, setCustomStrategy] = useState<string>("");
+  const [mistakeTag, setMistakeTag] = useState<string>("Followed Plan");
+  const [isExpiryDay, setIsExpiryDay] = useState<boolean>(false);
+  const [expiryTouched, setExpiryTouched] = useState<boolean>(false);
 
   const [charges, setCharges] = useState<string>("0");
   const [autoIndianTaxes, setAutoIndianTaxes] = useState<boolean>(true);
@@ -113,6 +118,9 @@ export function DayDetailDrawer({
         }
         setCharges(String(editingEntry.charges));
         setAutoIndianTaxes(false);
+        setMistakeTag(editingEntry.mistake_tag ?? "");
+        setIsExpiryDay(Boolean(editingEntry.is_expiry_day));
+        setExpiryTouched(true);
         setNotes(editingEntry.notes ?? "");
         setTagsInput((editingEntry.tags ?? []).join(", "));
       } else if (
@@ -137,6 +145,9 @@ export function DayDetailDrawer({
     setMarginUsed("");
     setStrategySelect(STRATEGY_PRESETS[0]);
     setCustomStrategy("");
+    setMistakeTag("Followed Plan");
+    setIsExpiryDay(inferExpiryDay({ date, segment: SEGMENTS[0] }));
+    setExpiryTouched(false);
     setCharges("0");
     setAutoIndianTaxes(true);
     setTurnoverOverride("");
@@ -180,6 +191,19 @@ export function DayDetailDrawer({
   const liveTradeRoiPct =
     marginNum > 0 ? (previewNetAfterTax / marginNum) * 100 : null;
 
+  // Auto-detect expiry day when date or segment changes unless manually overridden
+  useEffect(() => {
+    if (!isOpen || editingEntry || expiryTouched) return;
+    setIsExpiryDay(
+      inferExpiryDay({
+        date,
+        segment,
+        text: notes,
+        strategy: strategySelect,
+      }),
+    );
+  }, [isOpen, editingEntry, expiryTouched, date, segment, notes, strategySelect]);
+
   const resolvedStrategy =
     strategySelect === CUSTOM_OPTION
       ? customStrategy.trim()
@@ -214,6 +238,8 @@ export function DayDetailDrawer({
           charges: effectiveCharges,
           margin_used: marginNum,
           strategy: resolvedStrategy || null,
+          mistake_tag: mistakeTag.trim() || null,
+          is_expiry_day: isExpiryDay,
           tax_breakdown: autoIndianTaxes
             ? taxEstimate
             : {
@@ -514,6 +540,50 @@ export function DayDetailDrawer({
                     />
                   </div>
                 )}
+              </div>
+
+              {/* Mistake / Execution Tag + Expiry Day Toggle */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Mistake / Execution Tag
+                  </label>
+                  <select
+                    value={mistakeTag}
+                    onChange={(e) => setMistakeTag(e.target.value)}
+                    className={`w-full rounded-lg border px-3 py-2 text-xs font-medium focus:outline-none dark:bg-[#090B0F] ${
+                      mistakeTag === "Followed Plan"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/45 dark:text-[#00D09C]"
+                        : mistakeTag
+                        ? "border-red-300 bg-red-50 text-red-700 dark:border-red-500/45 dark:text-red-300"
+                        : "border-slate-300 bg-white text-slate-900 dark:border-[#222835] dark:text-white"
+                    }`}
+                  >
+                    <option value="">Untagged</option>
+                    {MISTAKE_TAGS.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {tag}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end">
+                  <label className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-[#222835] dark:bg-[#090B0F]">
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      Expiry Day Trade
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={isExpiryDay}
+                      onChange={(e) => {
+                        setExpiryTouched(true);
+                        setIsExpiryDay(e.target.checked);
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500 dark:border-slate-600 dark:bg-[#0B0E14]"
+                    />
+                  </label>
+                </div>
               </div>
 
               {/* Indian Taxes & Brokerage Helper Receipt */}

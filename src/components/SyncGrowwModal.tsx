@@ -22,6 +22,7 @@ import type {
 import { formatSupabaseError } from "../lib/supabaseClient";
 import {
   BROKER_ORDER,
+  MISTAKE_TAGS,
   SEGMENTS,
   STRATEGY_PRESETS,
   type BrokerAccount,
@@ -31,6 +32,7 @@ import {
   type ParsedImportRow,
   type SegmentType,
 } from "../types/trading";
+import { inferExpiryDay } from "../utils/ledgerAnalytics";
 import {
   BROKER_THEMES,
   formatDateIN,
@@ -122,6 +124,7 @@ export function SyncGrowwModal({
   const [batchStrategy, setBatchStrategy] = useState<string>(
     STRATEGY_PRESETS[0],
   );
+  const [batchMistake, setBatchMistake] = useState<string>("Followed Plan");
 
   const selectedBrokerAccount = useMemo(
     () =>
@@ -150,6 +153,10 @@ export function SyncGrowwModal({
   const [snapDate, setSnapDate] = useState(getTodayIST());
   const [snapSegment, setSnapSegment] = useState<SegmentType>(SEGMENTS[0]);
   const [snapStrategy, setSnapStrategy] = useState<string>(STRATEGY_PRESETS[0]);
+  const [snapMistakeTag, setSnapMistakeTag] = useState<string>("Followed Plan");
+  const [snapExpiryDay, setSnapExpiryDay] = useState<boolean>(() =>
+    inferExpiryDay({ date: getTodayIST(), segment: SEGMENTS[0] }),
+  );
   const [availableCash, setAvailableCash] = useState<string>("");
   const [marginUsed, setMarginUsed] = useState<string>("");
   const [todayPnl, setTodayPnl] = useState<string>("");
@@ -181,6 +188,8 @@ export function SyncGrowwModal({
     SCREENSHOT_STRATEGY_OPTIONS[0],
   );
   const [shotCustomStrategy, setShotCustomStrategy] = useState("");
+  const [shotMistakeTag, setShotMistakeTag] = useState<string>("Followed Plan");
+  const [shotExpiryDay, setShotExpiryDay] = useState<boolean>(false);
 
   // Sync initialBroker whenever modal opens
   useEffect(() => {
@@ -262,6 +271,13 @@ export function SyncGrowwModal({
             : String(40 * parsed.tradeCount),
         );
         setShotExtractedRealised(parsed.extractedRealisedPnl);
+        setShotExpiryDay(
+          inferExpiryDay({
+            date: parsed.tradeDate,
+            segment: parsed.segment,
+            text: parsed.symbol,
+          }),
+        );
         setShotParsedReady(true);
         setOcrProgress(100);
         setOcrStatus("Extraction complete");
@@ -406,7 +422,12 @@ export function SyncGrowwModal({
 
   const updateRowField = (
     idx: number,
-    patch: Partial<Pick<ParsedImportRow, "margin_used" | "strategy">>,
+    patch: Partial<
+      Pick<
+        ParsedImportRow,
+        "margin_used" | "strategy" | "mistake_tag" | "is_expiry_day"
+      >
+    >,
   ) => {
     setParsedRows((prev) =>
       prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)),
@@ -423,6 +444,7 @@ export function SyncGrowwModal({
         ...row,
         margin_used: marginVal !== undefined ? marginVal : row.margin_used,
         strategy: batchStrategy.trim() || row.strategy,
+        mistake_tag: batchMistake.trim() || row.mistake_tag,
       })),
     );
   };
@@ -490,6 +512,8 @@ export function SyncGrowwModal({
         charges: chargesNum,
         segment: snapSegment,
         strategy: snapStrategy,
+        mistake_tag: snapMistakeTag || null,
+        is_expiry_day: snapExpiryDay,
         notes: snapNotes,
         syncBalanceToCashPlusMargin: syncCapitalToCashPlusMargin,
       });
@@ -543,6 +567,8 @@ export function SyncGrowwModal({
         charges: totalChargesNum,
         margin_used: shotMetrics.marginUsed,
         strategy: resolvedStrategy || null,
+        mistake_tag: shotMistakeTag.trim() || null,
+        is_expiry_day: shotExpiryDay,
         tax_breakdown: {
           brokerage: shotMetrics.brokerage,
           govt_taxes: shotMetrics.govtTaxes,
@@ -814,6 +840,18 @@ export function SyncGrowwModal({
                           </option>
                         ))}
                       </select>
+                      <select
+                        value={batchMistake}
+                        onChange={(e) => setBatchMistake(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                      >
+                        <option value="">No Mistake Tag</option>
+                        {MISTAKE_TAGS.map((mt) => (
+                          <option key={mt} value={mt}>
+                            {mt}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         onClick={handleApplyToAll}
@@ -825,13 +863,15 @@ export function SyncGrowwModal({
                   </div>
 
                   <div className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-[#1C212C]">
-                    <table className="w-full min-w-[780px] text-left text-xs">
+                    <table className="w-full min-w-[920px] text-left text-xs">
                       <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-[#10131A]">
                         <tr>
                           <th className="px-3 py-2">Date</th>
                           <th className="px-3 py-2">Symbol / Segment</th>
                           <th className="px-3 py-2">Margin Used (₹)</th>
                           <th className="px-3 py-2">Strategy</th>
+                          <th className="px-3 py-2">Mistake Tag</th>
+                          <th className="px-2 py-2 text-center">Expiry</th>
                           <th className="px-3 py-2 text-right">Gross P&amp;L</th>
                           <th className="px-3 py-2 text-right">Taxes/Fees</th>
                           <th className="px-3 py-2 text-right">Net Won</th>
@@ -889,7 +929,39 @@ export function SyncGrowwModal({
                                   })
                                 }
                                 placeholder="Strategy..."
-                                className="w-32 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                                className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                              />
+                            </td>
+                            <td className="px-3 py-2">
+                              <select
+                                disabled={r.isDuplicate}
+                                value={r.mistake_tag}
+                                onChange={(e) =>
+                                  updateRowField(i, {
+                                    mistake_tag: e.target.value,
+                                  })
+                                }
+                                className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-emerald-500 focus:outline-none disabled:opacity-50 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                              >
+                                <option value="">Untagged</option>
+                                {MISTAKE_TAGS.map((mt) => (
+                                  <option key={mt} value={mt}>
+                                    {mt}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <input
+                                type="checkbox"
+                                disabled={r.isDuplicate}
+                                checked={Boolean(r.is_expiry_day)}
+                                onChange={(e) =>
+                                  updateRowField(i, {
+                                    is_expiry_day: e.target.checked,
+                                  })
+                                }
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-amber-500 focus:ring-amber-500 dark:border-slate-600 dark:bg-[#090B0F]"
                               />
                             </td>
                             <td className="font-num whitespace-nowrap px-3 py-2 text-right text-slate-700 dark:text-slate-300">
@@ -1214,6 +1286,38 @@ export function SyncGrowwModal({
                         />
                       </div>
                     )}
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                        Mistake / Execution Tag
+                      </label>
+                      <select
+                        value={shotMistakeTag}
+                        onChange={(e) => setShotMistakeTag(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                      >
+                        <option value="">Untagged</option>
+                        {MISTAKE_TAGS.map((mt) => (
+                          <option key={mt} value={mt}>
+                            {mt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-end">
+                      <label className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-[#222835] dark:bg-[#090B0F]">
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          Expiry Day Trade
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={shotExpiryDay}
+                          onChange={(e) => setShotExpiryDay(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500 dark:border-slate-600 dark:bg-[#0B0E14]"
+                        />
+                      </label>
+                    </div>
                   </div>
 
                   {/* Live Auto-Recalculating Breakdown Box */}
@@ -1443,6 +1547,40 @@ export function SyncGrowwModal({
                     placeholder={`End-of-day ${selectedBroker} summary`}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-600 dark:focus:border-[#00D09C]/60"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Mistake / Execution Tag
+                  </label>
+                  <select
+                    value={snapMistakeTag}
+                    onChange={(e) => setSnapMistakeTag(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
+                  >
+                    <option value="">Untagged</option>
+                    {MISTAKE_TAGS.map((mt) => (
+                      <option key={mt} value={mt}>
+                        {mt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end">
+                  <label className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-[#222835] dark:bg-[#090B0F]">
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      Expiry Day Trade
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={snapExpiryDay}
+                      onChange={(e) => setSnapExpiryDay(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-amber-500 dark:border-slate-600 dark:bg-[#0B0E14]"
+                    />
+                  </label>
                 </div>
               </div>
 

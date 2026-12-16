@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDownUp, Edit2, Search, Trash2 } from "lucide-react";
+import { ArrowDownUp, Edit2, Scale, Search, Trash2 } from "lucide-react";
 import {
   BROKER_ORDER,
   SEGMENTS,
@@ -17,6 +17,7 @@ interface LedgerTableProps {
   activeFilter: BrokerFilter;
   onEditEntry: (entry: EnrichedLedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
+  onOpenTaxReport?: () => void;
 }
 
 const ENTRY_BADGES: Record<EntryType, string> = {
@@ -35,6 +36,7 @@ export function LedgerTable({
   activeFilter,
   onEditEntry,
   onDeleteEntry,
+  onOpenTaxReport,
 }: LedgerTableProps) {
   const [search, setSearch] = useState("");
   const [brokerOverride, setBrokerOverride] = useState<string>("SYNC");
@@ -107,14 +109,26 @@ export function LedgerTable({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setNewestFirst((v) => !v)}
-            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-300 dark:hover:border-[#30384A] dark:hover:text-white"
-          >
-            <ArrowDownUp className="h-3.5 w-3.5" />
-            {newestFirst ? "Newest First" : "Oldest First"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            {onOpenTaxReport && (
+              <button
+                type="button"
+                onClick={onOpenTaxReport}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20"
+              >
+                <Scale className="h-3.5 w-3.5" />
+                Tax / CA Report
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setNewestFirst((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-300 dark:hover:border-[#30384A] dark:hover:text-white"
+            >
+              <ArrowDownUp className="h-3.5 w-3.5" />
+              {newestFirst ? "Newest First" : "Oldest First"}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-7">
@@ -280,6 +294,22 @@ export function LedgerTable({
                         {row.segment && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-[#181D27] dark:text-slate-300">
                             {row.segment}
+                          </span>
+                        )}
+                        {row.is_expiry_day && isTrade && (
+                          <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300">
+                            Expiry
+                          </span>
+                        )}
+                        {row.mistake_tag && isTrade && (
+                          <span
+                            className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
+                              row.mistake_tag === "Followed Plan"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
+                                : "border-red-200 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
+                            }`}
+                          >
+                            {row.mistake_tag}
                           </span>
                         )}
                         <span className="truncate text-slate-800 dark:text-slate-200">

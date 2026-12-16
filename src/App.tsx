@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertOctagon,
   ArrowDownUp,
   CheckCircle2,
   Eye,
   Info,
   Plus,
+  ShieldAlert,
   X,
   Zap,
 } from "lucide-react";
@@ -13,12 +15,18 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
-import { HammerBuzzerOverlay } from "./components/HammerBuzzerOverlay";
+import {
+  HammerBuzzerOverlay,
+  triggerHammerBuzzerAlert,
+} from "./components/HammerBuzzerOverlay";
 import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
+import { LotRiskCalcModal } from "./components/LotRiskCalcModal";
+import { RiskRulesModal } from "./components/RiskRulesModal";
 import { SyncBrokersModal } from "./components/SyncGrowwModal";
+import { TaxCaReportModal } from "./components/TaxCaReportModal";
 import { TradingCalendar } from "./components/TradingCalendar";
 import {
   useTradeLedger,
@@ -30,11 +38,14 @@ import type {
   BrokerFilter,
   BrokerName,
   EnrichedLedgerEntry,
+  RiskRulesConfig,
 } from "./types/trading";
-import { getTodayIST } from "./utils/formatters";
+import { formatINR, getTodayIST } from "./utils/formatters";
 import {
   buildDailyCellMap,
   buildEquityCurve,
+  buildExpiryVsNormalPerformance,
+  buildMistakeCostBreakdown,
   buildMonthlyPnl,
   buildSegmentContribution,
   buildStrategyPerformance,
@@ -45,6 +56,29 @@ import {
 
 const DEMO_GATE_KEY = "tradeledger_in_entered_demo";
 const HAMMER_FX_KEY = "arthadesk_hammer_fx";
+const DEFAULT_RISK_RULES: RiskRulesConfig = {
+  enabled: true,
+  maxDailyLoss: 1500,
+  maxTradesPerDay: 3,
+};
+
+function loadRiskRulesForUser(userId?: string | null): RiskRulesConfig {
+  try {
+    const key = `arthadesk_risk_rules_${userId || "guest"}`;
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<RiskRulesConfig>;
+      return {
+        enabled: parsed.enabled !== false,
+        maxDailyLoss: Math.max(0, Number(parsed.maxDailyLoss ?? 1500)),
+        maxTradesPerDay: Math.max(0, Number(parsed.maxTradesPerDay ?? 3)),
+      };
+    }
+  } catch {
+    // Ignore storage issues
+  }
+  return DEFAULT_RISK_RULES;
+}
 
 type EntryStage = "LANDING" | "AUTH" | "DASHBOARD";
 
@@ -108,6 +142,26 @@ export function App() {
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [syncInitialBroker, setSyncInitialBroker] =
     useState<BrokerName>("Groww");
+  const [riskRulesModalOpen, setRiskRulesModalOpen] = useState(false);
+  const [lotCalcModalOpen, setLotCalcModalOpen] = useState(false);
+  const [taxReportModalOpen, setTaxReportModalOpen] = useState(false);
+  const [riskRules, setRiskRules] = useState<RiskRulesConfig>(() =>
+    loadRiskRulesForUser(null),
+  );
+
+  useEffect(() => {
+    setRiskRules(loadRiskRulesForUser(user?.id));
+  }, [user?.id]);
+
+  const handleSaveRiskRules = (next: RiskRulesConfig) => {
+    setRiskRules(next);
+    try {
+      const key = `arthadesk_risk_rules_${user?.id || "guest"}`;
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Ignore storage issues
+    }
+  };
 
   const handleOpenSyncBroker = (broker: BrokerName = "Groww") => {
     setSyncInitialBroker(broker);
@@ -172,6 +226,89 @@ export function App() {
     () => buildStrategyPerformance(enrichedEntries, activeFilter),
     [enrichedEntries, activeFilter],
   );
+
+  const mistakeCosts = useMemo(
+    () => buildMistakeCostBreakdown(enrichedEntries, activeFilter),
+    [enrichedEntries, activeFilter],
+  );
+
+  const expiryComparison = useMemo(
+    () => buildExpiryVsNormalPerformance(enrichedEntries, activeFilter),
+    [enrichedEntries, activeFilter],
+  );
+
+  // Daily Loss Limit & Overtrading Kill-Switch Evaluation (on My Real Desk)
+  const isRealDeskActive = workspaceMode === "REAL" && Boolean(user);
+  const todayKillStats = useMemo(() => {
+    if (!isRealDeskActive) {
+      return { todayNetPnl: 0, todayTradeCount: 0 };
+    }
+    let net = 0;
+    let count = 0;
+    for (const e of entries) {
+      if (e.entry_type === "TRADE" && e.entry_date === todayIST) {
+        net += e.net_amount;
+        count += 1;
+      }
+    }
+    return {
+      todayNetPnl: Number(net.toFixed(2)),
+      todayTradeCount: count,
+    };
+  }, [isRealDeskActive, entries, todayIST]);
+
+  const killSwitchStatus = useMemo(() => {
+    const reasons: string[] = [];
+    if (isRealDeskActive && riskRules.enabled) {
+      if (
+        riskRules.maxDailyLoss > 0 &&
+        todayKillStats.todayNetPnl <= -riskRules.maxDailyLoss
+      ) {
+        reasons.push(
+          `Today's net loss (${formatINR(todayKillStats.todayNetPnl)}) breached Max Daily Loss (-${formatINR(riskRules.maxDailyLoss)})`,
+        );
+      }
+      if (
+        riskRules.maxTradesPerDay > 0 &&
+        todayKillStats.todayTradeCount > riskRules.maxTradesPerDay
+      ) {
+        reasons.push(
+          `Logged ${todayKillStats.todayTradeCount} trades today (Max Limit: ${riskRules.maxTradesPerDay})`,
+        );
+      }
+    }
+    return {
+      active: reasons.length > 0,
+      reasons,
+    };
+  }, [isRealDeskActive, riskRules, todayKillStats]);
+
+  // Programmatically trigger Hammer & Red Buzzer once when a breach occurs/escalates after hydration
+  const killHydratedRef = useRef(false);
+  const prevKillSigRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!isRealDeskActive || dataLoading) {
+      killHydratedRef.current = false;
+      prevKillSigRef.current = "";
+      return;
+    }
+
+    const sig = killSwitchStatus.active
+      ? `${todayKillStats.todayTradeCount}|${todayKillStats.todayNetPnl}|${killSwitchStatus.reasons.join(";")}`
+      : "";
+
+    if (!killHydratedRef.current) {
+      killHydratedRef.current = true;
+      prevKillSigRef.current = sig;
+      return;
+    }
+
+    if (killSwitchStatus.active && sig !== prevKillSigRef.current) {
+      triggerHammerBuzzerAlert({ force: true });
+    }
+    prevKillSigRef.current = sig;
+  }, [isRealDeskActive, dataLoading, killSwitchStatus, todayKillStats]);
 
   const handleEnterDemo = () => {
     try {
@@ -325,9 +462,37 @@ export function App() {
           }}
           hammerFxEnabled={hammerFxEnabled}
           onToggleHammerFx={handleToggleHammerFx}
+          onOpenLotCalc={() => setLotCalcModalOpen(true)}
+          onOpenRiskRules={() => setRiskRulesModalOpen(true)}
+          isKillSwitchActive={killSwitchStatus.active}
         />
 
       <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
+        {killSwitchStatus.active && (
+          <div className="flex flex-col justify-between gap-3 rounded-xl border-2 border-red-500/80 bg-red-600/12 px-4 py-3.5 text-red-900 shadow-lg shadow-red-600/10 dark:border-red-500/70 dark:bg-red-950/60 dark:text-red-100 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white">
+                <AlertOctagon className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="font-display text-xs font-bold uppercase tracking-wider text-red-700 dark:text-red-300 sm:text-sm">
+                  KILL-SWITCH ACTIVE — STOP TRADING FOR TODAY
+                </h2>
+                <p className="mt-0.5 text-xs text-red-800 dark:text-red-200">
+                  {killSwitchStatus.reasons.join(" · ")}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRiskRulesModalOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-red-400/70 bg-white/80 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-white dark:border-red-500/50 dark:bg-red-900/50 dark:text-red-100 dark:hover:bg-red-900 sm:self-auto"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Review Risk Rules
+            </button>
+          </div>
+        )}
         {statusBanner && (
           <div
             className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
@@ -461,6 +626,8 @@ export function App() {
               monthlyPnl={monthlyPnl}
               segmentBreakdown={segmentBreakdown}
               strategyPerformance={strategyPerformance}
+              mistakeCosts={mistakeCosts}
+              expiryComparison={expiryComparison}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
             />
@@ -470,6 +637,7 @@ export function App() {
               activeFilter={activeFilter}
               onEditEntry={handleEditEntry}
               onDeleteEntry={deleteEntry}
+              onOpenTaxReport={() => setTaxReportModalOpen(true)}
             />
           </>
         )}
@@ -503,6 +671,8 @@ export function App() {
               monthlyPnl={monthlyPnl}
               segmentBreakdown={segmentBreakdown}
               strategyPerformance={strategyPerformance}
+              mistakeCosts={mistakeCosts}
+              expiryComparison={expiryComparison}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
             />
@@ -515,6 +685,7 @@ export function App() {
             activeFilter={activeFilter}
             onEditEntry={handleEditEntry}
             onDeleteEntry={deleteEntry}
+            onOpenTaxReport={() => setTaxReportModalOpen(true)}
           />
         )}
       </main>
@@ -547,6 +718,7 @@ export function App() {
         onBulkImport={bulkImportEntries}
         onRestoreBackup={restoreBackupJSON}
         onResetDemo={resetDemoData}
+        onOpenTaxReport={() => setTaxReportModalOpen(true)}
       />
 
       <SyncBrokersModal
@@ -560,6 +732,36 @@ export function App() {
         onBulkImport={bulkImportEntries}
         onSaveSnapshot={saveBrokerSnapshot}
         onSaveScreenshotTrade={addEntry}
+      />
+
+      <RiskRulesModal
+        isOpen={riskRulesModalOpen}
+        onClose={() => setRiskRulesModalOpen(false)}
+        rules={riskRules}
+        onSaveRules={handleSaveRiskRules}
+        todayNetPnl={todayKillStats.todayNetPnl}
+        todayTradeCount={todayKillStats.todayTradeCount}
+        isKillSwitchActive={killSwitchStatus.active}
+        breachReasons={killSwitchStatus.reasons}
+      />
+
+      <LotRiskCalcModal
+        isOpen={lotCalcModalOpen}
+        onClose={() => setLotCalcModalOpen(false)}
+        defaultCapital={
+          kpi.tradingCapital > 0
+            ? kpi.tradingCapital
+            : kpi.currentTotalBalance > 0
+            ? kpi.currentTotalBalance
+            : 100000
+        }
+      />
+
+      <TaxCaReportModal
+        isOpen={taxReportModalOpen}
+        onClose={() => setTaxReportModalOpen(false)}
+        enrichedEntries={enrichedEntries}
+        userEmail={user?.email}
       />
       </div>
     </>

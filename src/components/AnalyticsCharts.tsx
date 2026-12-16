@@ -18,6 +18,8 @@ import type {
   BrokerFilter,
   BrokerStats,
   EquityCurvePoint,
+  ExpiryComparisonBucket,
+  MistakeCostPoint,
   MonthlyPnlPoint,
   SegmentContributionPoint,
   StrategyPerformancePoint,
@@ -29,6 +31,8 @@ interface AnalyticsChartsProps {
   monthlyPnl: MonthlyPnlPoint[];
   segmentBreakdown: SegmentContributionPoint[];
   strategyPerformance: StrategyPerformancePoint[];
+  mistakeCosts: MistakeCostPoint[];
+  expiryComparison: [ExpiryComparisonBucket, ExpiryComparisonBucket];
   brokerStats: BrokerStats[];
   activeFilter: BrokerFilter;
 }
@@ -38,6 +42,8 @@ export function AnalyticsCharts({
   monthlyPnl,
   segmentBreakdown,
   strategyPerformance,
+  mistakeCosts,
+  expiryComparison,
   brokerStats,
   activeFilter,
 }: AnalyticsChartsProps) {
@@ -473,6 +479,164 @@ export function AnalyticsCharts({
             </table>
           </div>
         )}
+      </div>
+
+      {/* Cost of Mistakes & Expiry Day vs Normal Day Analytics */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        {/* Cost of Mistakes Card */}
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#1A1F29]">
+            <div>
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Cost of Mistakes &amp; Discipline
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Sorted by biggest rupee leak first · tag trades to spot behavioral leaks
+              </p>
+            </div>
+            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+              {activeFilter === "ALL" ? "Combined" : activeFilter}
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {mistakeCosts.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">
+                Log or import trades with Mistake / Execution Tags to quantify behavioral costs.
+              </p>
+            ) : (
+              (() => {
+                const maxAbs = Math.max(
+                  1,
+                  ...mistakeCosts.map((m) => Math.abs(m.netPnl)),
+                );
+                return mistakeCosts.map((m) => {
+                  const isPlan = m.mistakeTag === "Followed Plan";
+                  const isPos = m.netPnl >= 0;
+                  const widthPct = Math.max(
+                    6,
+                    Math.round((Math.abs(m.netPnl) / maxAbs) * 100),
+                  );
+                  const summaryText =
+                    m.netPnl < 0
+                      ? `${m.mistakeTag} cost you ${formatINR(m.netPnl)} across ${m.trades} trade${m.trades === 1 ? "" : "s"}`
+                      : `${m.mistakeTag} generated ${formatINR(m.netPnl, { showSign: true })} across ${m.trades} trade${m.trades === 1 ? "" : "s"}`;
+
+                  return (
+                    <div key={m.mistakeTag} className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                              isPlan
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
+                                : isPos
+                                ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-300"
+                                : "border-red-200 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
+                            }`}
+                          >
+                            {m.mistakeTag}
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {summaryText}
+                          </span>
+                        </div>
+                        <span
+                          className={`font-num font-bold ${
+                            isPos
+                              ? "text-emerald-600 dark:text-[#00D09C]"
+                              : "text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {formatINR(m.netPnl, { showSign: true })}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-[#191F2B]">
+                        <div
+                          className={`h-full rounded-full ${
+                            isPos
+                              ? "bg-emerald-500 dark:bg-[#00D09C]"
+                              : "bg-red-500"
+                          }`}
+                          style={{ width: `${widthPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                });
+              })()
+            )}
+          </div>
+        </div>
+
+        {/* Expiry Day vs Normal Day Comparison Card */}
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-5">
+          <div className="border-b border-slate-100 pb-3 dark:border-[#1A1F29]">
+            <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Expiry vs. Non-Expiry Performance
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              After-tax comparison between index expiry days &amp; regular sessions
+            </p>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+            {expiryComparison.map((bucket) => {
+              const pos = bucket.netWonAfterTaxes >= 0;
+              return (
+                <div
+                  key={bucket.label}
+                  className={`rounded-xl border p-3.5 ${
+                    bucket.isExpiry
+                      ? "border-amber-200 bg-amber-50/40 dark:border-amber-500/25 dark:bg-amber-500/[0.04]"
+                      : "border-slate-200 bg-slate-50 dark:border-[#1E2430] dark:bg-[#0D1017]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                      {bucket.label}
+                    </span>
+                    <span
+                      className={`font-num text-sm font-bold ${
+                        pos
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {formatINR(bucket.netWonAfterTaxes, { showSign: true })}
+                    </span>
+                  </div>
+                  <div className="font-num mt-2 grid grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                    <div>
+                      <span className="block text-[10px] text-slate-400">
+                        Trades
+                      </span>
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        {bucket.trades} ({bucket.winTrades}W/{bucket.lossTrades}L)
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400">
+                        Win Rate
+                      </span>
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        {bucket.winRatePct.toFixed(1)}%
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400">
+                        Charges
+                      </span>
+                      <strong className="text-amber-700 dark:text-amber-300">
+                        -{formatINR(bucket.chargesPaid)}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </section>
   );

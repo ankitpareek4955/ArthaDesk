@@ -1,6 +1,7 @@
 import {
   ArrowDownUp,
   BarChart3,
+  Calculator,
   Calendar,
   Download,
   Hammer,
@@ -10,6 +11,7 @@ import {
   LogOut,
   Moon,
   Plus,
+  ShieldAlert,
   Sun,
   TrendingUp,
   Zap,
@@ -40,6 +42,9 @@ interface HeaderBarProps {
   onSignOut: () => void;
   hammerFxEnabled: boolean;
   onToggleHammerFx: () => void;
+  onOpenLotCalc: () => void;
+  onOpenRiskRules: () => void;
+  isKillSwitchActive: boolean;
 }
 
 const FILTER_TABS: { id: BrokerFilter; label: string; isPrimary?: boolean }[] = [
@@ -79,6 +84,9 @@ export function HeaderBar({
   onSignOut,
   hammerFxEnabled,
   onToggleHammerFx,
+  onOpenLotCalc,
+  onOpenRiskRules,
+  isKillSwitchActive,
 }: HeaderBarProps) {
   const { isDark, toggleTheme } = useTheme();
   const userInitial = user?.email
@@ -175,6 +183,34 @@ export function HeaderBar({
             >
               <ArrowDownUp className="h-3.5 w-3.5" />
               <span>Deposit / Out</span>
+            </button>
+
+            <button
+              onClick={onOpenLotCalc}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+              title="Pre-Trade Indian F&O Lot Size & Breakeven Calculator"
+            >
+              <Calculator className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Lot &amp; Risk Calc</span>
+            </button>
+
+            <button
+              onClick={onOpenRiskRules}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                isKillSwitchActive
+                  ? "animate-pulse border-red-400 bg-red-600 text-white hover:bg-red-500 dark:border-red-500 dark:bg-red-600"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-300 dark:hover:border-[#323A4C] dark:hover:text-white"
+              }`}
+              title="Daily Loss Limit & Overtrading Risk Rules"
+            >
+              <ShieldAlert
+                className={`h-3.5 w-3.5 ${
+                  isKillSwitchActive
+                    ? "text-white"
+                    : "text-red-500 dark:text-red-400"
+                }`}
+              />
+              <span className="hidden xl:inline">Risk Rules</span>
             </button>
 
             <button

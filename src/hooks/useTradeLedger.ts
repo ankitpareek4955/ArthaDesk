@@ -54,6 +54,8 @@ function isMissingColumnError(err: unknown): boolean {
     (typeof obj.message === "string" &&
       (obj.message.includes("margin_used") ||
         obj.message.includes("strategy") ||
+        obj.message.includes("mistake_tag") ||
+        obj.message.includes("is_expiry_day") ||
         obj.message.includes("tax_breakdown")) &&
       obj.message.includes("column"))
   );
@@ -63,12 +65,20 @@ function encodeMetaTags(
   baseTags: string[],
   marginUsed: number,
   strategy: string | null,
+  mistakeTag: string | null = null,
+  isExpiryDay = false,
 ): string[] {
   const clean = baseTags.filter(
-    (t) => !t.startsWith("__margin:") && !t.startsWith("__strategy:"),
+    (t) =>
+      !t.startsWith("__margin:") &&
+      !t.startsWith("__strategy:") &&
+      !t.startsWith("__mistake:") &&
+      !t.startsWith("__expiry:"),
   );
   if (marginUsed > 0) clean.push(`__margin:${marginUsed}`);
   if (strategy) clean.push(`__strategy:${strategy}`);
+  if (mistakeTag) clean.push(`__mistake:${mistakeTag}`);
+  if (isExpiryDay) clean.push("__expiry:1");
   return clean;
 }
 
@@ -77,6 +87,8 @@ function normalizeEntryRows(rows: LedgerEntry[]): LedgerEntry[] {
     const rawTags = Array.isArray(e.tags) ? e.tags : [];
     let marginFromTag = 0;
     let strategyFromTag: string | null = null;
+    let mistakeFromTag: string | null = null;
+    let expiryFromTag = false;
     const visibleTags: string[] = [];
 
     for (const t of rawTags) {
@@ -85,6 +97,10 @@ function normalizeEntryRows(rows: LedgerEntry[]): LedgerEntry[] {
         if (Number.isFinite(parsed)) marginFromTag = parsed;
       } else if (t.startsWith("__strategy:")) {
         strategyFromTag = t.slice(11) || null;
+      } else if (t.startsWith("__mistake:")) {
+        mistakeFromTag = t.slice(10) || null;
+      } else if (t === "__expiry:1") {
+        expiryFromTag = true;
       } else {
         visibleTags.push(t);
       }
@@ -98,6 +114,8 @@ function normalizeEntryRows(rows: LedgerEntry[]): LedgerEntry[] {
       net_amount: Number(e.net_amount ?? 0),
       margin_used: dbMargin > 0 ? dbMargin : marginFromTag,
       strategy: e.strategy ?? strategyFromTag,
+      mistake_tag: e.mistake_tag ?? mistakeFromTag,
+      is_expiry_day: Boolean(e.is_expiry_day || expiryFromTag),
       tax_breakdown: e.tax_breakdown ?? null,
       tags: visibleTags,
     };
@@ -193,6 +211,8 @@ export interface NewEntryInput {
   charges: number;
   margin_used?: number;
   strategy?: string | null;
+  mistake_tag?: string | null;
+  is_expiry_day?: boolean;
   tax_breakdown?: TaxBreakdown | null;
   notes: string;
   tags: string[];
@@ -208,6 +228,8 @@ export interface BrokerSnapshotInput {
   charges: number;
   segment: SegmentType;
   strategy?: string | null;
+  mistake_tag?: string | null;
+  is_expiry_day?: boolean;
   notes?: string;
   syncBalanceToCashPlusMargin: boolean;
 }
@@ -378,6 +400,8 @@ export function useTradeLedger() {
 
       const marginUsed = Number((input.margin_used ?? 0).toFixed(2));
       const strategy = input.strategy?.trim() || null;
+      const mistakeTag = input.mistake_tag?.trim() || null;
+      const isExpiryDay = Boolean(input.is_expiry_day);
 
       const inputTupleKey =
         input.tax_breakdown &&
@@ -429,6 +453,8 @@ export function useTradeLedger() {
           net_amount,
           margin_used: marginUsed,
           strategy,
+          mistake_tag: mistakeTag,
+          is_expiry_day: isExpiryDay,
           tax_breakdown: input.tax_breakdown ?? null,
           notes: input.notes,
           tags: input.tags,
@@ -511,6 +537,8 @@ export function useTradeLedger() {
         net_amount,
         margin_used: marginUsed,
         strategy,
+        mistake_tag: mistakeTag,
+        is_expiry_day: isExpiryDay,
         tax_breakdown: input.tax_breakdown ?? null,
         notes: input.notes,
         tags: input.tags,
@@ -536,7 +564,13 @@ export function useTradeLedger() {
             charges: Number(input.charges.toFixed(2)),
             net_amount,
             notes: input.notes,
-            tags: encodeMetaTags(input.tags, marginUsed, strategy),
+            tags: encodeMetaTags(
+              input.tags,
+              marginUsed,
+              strategy,
+              mistakeTag,
+              isExpiryDay,
+            ),
             external_ref: input.external_ref ?? null,
           })
           .select()
@@ -568,6 +602,8 @@ export function useTradeLedger() {
 
       const marginUsed = Number((input.margin_used ?? 0).toFixed(2));
       const strategy = input.strategy?.trim() || null;
+      const mistakeTag = input.mistake_tag?.trim() || null;
+      const isExpiryDay = Boolean(input.is_expiry_day);
 
       if (workspaceMode === "DEMO" || !supabase || !user) {
         setDemoEntries((prev) =>
@@ -584,6 +620,8 @@ export function useTradeLedger() {
                   net_amount,
                   margin_used: marginUsed,
                   strategy,
+                  mistake_tag: mistakeTag,
+                  is_expiry_day: isExpiryDay,
                   tax_breakdown: input.tax_breakdown ?? e.tax_breakdown ?? null,
                   notes: input.notes,
                   tags: input.tags,
@@ -607,6 +645,8 @@ export function useTradeLedger() {
           net_amount,
           margin_used: marginUsed,
           strategy,
+          mistake_tag: mistakeTag,
+          is_expiry_day: isExpiryDay,
           tax_breakdown: input.tax_breakdown ?? null,
           notes: input.notes,
           tags: input.tags,
@@ -628,7 +668,13 @@ export function useTradeLedger() {
             charges: Number(input.charges.toFixed(2)),
             net_amount,
             notes: input.notes,
-            tags: encodeMetaTags(input.tags, marginUsed, strategy),
+            tags: encodeMetaTags(
+              input.tags,
+              marginUsed,
+              strategy,
+              mistakeTag,
+              isExpiryDay,
+            ),
           })
           .eq("id", id)
           .eq("user_id", user.id)
@@ -764,6 +810,8 @@ export function useTradeLedger() {
           net_amount: Number(r.net_amount.toFixed(2)),
           margin_used: Number((r.margin_used ?? 0).toFixed(2)),
           strategy: r.strategy?.trim() || null,
+          mistake_tag: r.mistake_tag?.trim() || null,
+          is_expiry_day: Boolean(r.is_expiry_day),
           tax_breakdown: r.tax_breakdown ?? null,
           notes: r.notes,
           tags: Array.isArray(r.tags) ? r.tags : [],
@@ -868,6 +916,8 @@ export function useTradeLedger() {
           net_amount: Number(r.net_amount.toFixed(2)),
           margin_used: Number((r.margin_used ?? 0).toFixed(2)),
           strategy: r.strategy?.trim() || null,
+          mistake_tag: r.mistake_tag?.trim() || null,
+          is_expiry_day: Boolean(r.is_expiry_day),
           tax_breakdown: r.tax_breakdown ?? null,
           notes: r.notes || null,
           tags: Array.isArray(r.tags) ? r.tags : [],
@@ -886,6 +936,8 @@ export function useTradeLedger() {
             liveBrokerByName.get(r.broker_name) ?? growwFallbackId;
           const m = Number((r.margin_used ?? 0).toFixed(2));
           const s = r.strategy?.trim() || null;
+          const mt = r.mistake_tag?.trim() || null;
+          const ex = Boolean(r.is_expiry_day);
           return {
             user_id: activeUserId,
             broker_id: targetBrokerId,
@@ -896,7 +948,13 @@ export function useTradeLedger() {
             charges: Number(Math.abs(r.charges).toFixed(2)),
             net_amount: Number(r.net_amount.toFixed(2)),
             notes: r.notes || null,
-            tags: encodeMetaTags(Array.isArray(r.tags) ? r.tags : [], m, s),
+            tags: encodeMetaTags(
+              Array.isArray(r.tags) ? r.tags : [],
+              m,
+              s,
+              mt,
+              ex,
+            ),
             external_ref: r.external_ref || null,
           };
         });
@@ -990,6 +1048,8 @@ export function useTradeLedger() {
           charges: Math.max(0, input.charges),
           margin_used: input.marginUsed ?? 0,
           strategy: input.strategy?.trim() || null,
+          mistake_tag: input.mistake_tag?.trim() || null,
+          is_expiry_day: Boolean(input.is_expiry_day),
           notes:
             input.notes?.trim() ||
             `${targetBrokerName} Daily Snapshot (${input.segment})`,

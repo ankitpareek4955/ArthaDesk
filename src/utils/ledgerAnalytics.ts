@@ -7,8 +7,10 @@ import {
   type DailyCellSummary,
   type EnrichedLedgerEntry,
   type EquityCurvePoint,
+  type ExpiryComparisonBucket,
   type KpiSummary,
   type LedgerEntry,
+  type MistakeCostPoint,
   type MonthlyPnlPoint,
   type SegmentContributionPoint,
   type StrategyPerformancePoint,
@@ -92,6 +94,8 @@ export function enrichLedgerEntries(
       broker_name: brokerName,
       margin_used: marginUsed,
       strategy,
+      mistake_tag: entry.mistake_tag ?? null,
+      is_expiry_day: Boolean(entry.is_expiry_day),
       trade_roi_pct: tradeRoiPct,
       broker_running_balance: nextBrokerBal,
       combined_total_balance: combinedRunning,
@@ -581,4 +585,132 @@ export function buildStrategyPerformance(
           : 0,
     }))
     .sort((a, b) => b.netWonAfterTax - a.netWonAfterTax);
+}
+
+const EXPIRY_MONTHS: Record<string, string> = {
+  JAN: "01",
+  FEB: "02",
+  MAR: "03",
+  APR: "04",
+  MAY: "05",
+  JUN: "06",
+  JUL: "07",
+  AUG: "08",
+  SEP: "09",
+  OCT: "10",
+  NOV: "11",
+  DEC: "12",
+};
+
+/**
+ * Auto-detects whether a trade was executed on an Indian Index/Contract Expiry day.
+ */
+export function inferExpiryDay(params: {
+  date: string;
+  segment?: string | null;
+  text?: string | null;
+  strategy?: string | null;
+}): boolean {
+  const { date, segment = "", text = "", strategy = "" } = params;
+  const combined = `${text ?? ""} ${strategy ?? ""}`;
+  if (/expiry|gamma|straddle|hero[- ]?zero|zero[- ]?hero/i.test(combined)) {
+    return true;
+  }
+
+  // Exact match between contract expiry text (e.g. "15 DEC 26" or "15DEC26") and trade date
+  const m = combined
+    .toUpperCase()
+    .match(/\b(\d{1,2})\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s*'?(\d{2,4})\b/);
+  if (m && date) {
+    const dd = String(Number(m[1])).padStart(2, "0");
+    const mm = EXPIRY_MONTHS[m[2]];
+    let yr = Number(m[3]);
+    if (yr < 100) yr += 2000;
+    if (`${yr}-${mm}-${dd}` === date) return true;
+  }
+
+  const [y, mo, d] = date.split("-").map(Number);
+  if (!y || !mo || !d) return false;
+  const dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+  const segUpper = (segment ?? "").toUpperCase();
+
+  if (segUpper.includes("SENSEX")) {
+    return dow === 4 || dow === 5;
+  }
+  if (segUpper.includes("NIFTY") || segUpper.includes("BANKNIFTY")) {
+    return dow === 2 || dow === 4;
+  }
+  return false;
+}
+
+export function buildMistakeCostBreakdown(
+  enrichedEntries: EnrichedLedgerEntry[],
+  filter: BrokerFilter,
+): MistakeCostPoint[] {
+  const map = new Map<
+    string,
+    { trades: number; grossPnl: number; totalCharges: number; netPnl: number }
+  >();
+
+  for (const e of enrichedEntries) {
+    if (e.entry_type !== "TRADE") continue;
+    if (filter !== "ALL" && e.broker_name !== filter) continue;
+
+    const tag = e.mistake_tag?.trim();
+    if (!tag) continue;
+
+    const cur = map.get(tag) ?? {
+      trades: 0,
+      grossPnl: 0,
+      totalCharges: 0,
+      netPnl: 0,
+    };
+    cur.trades += 1;
+    cur.grossPnl = round2(cur.grossPnl + e.gross_amount);
+    cur.totalCharges = round2(cur.totalCharges + e.charges);
+    cur.netPnl = round2(cur.netPnl + e.net_amount);
+    map.set(tag, cur);
+  }
+
+  // Sort by biggest rupee leak (most negative Net P&L) first
+  return Array.from(map.entries())
+    .map(([mistakeTag, s]) => ({ mistakeTag, ...s }))
+    .sort((a, b) => a.netPnl - b.netPnl);
+}
+
+export function buildExpiryVsNormalPerformance(
+  enrichedEntries: EnrichedLedgerEntry[],
+  filter: BrokerFilter,
+): [ExpiryComparisonBucket, ExpiryComparisonBucket] {
+  const makeBucket = (label: string, isExpiry: boolean) => ({
+    label,
+    isExpiry,
+    trades: 0,
+    winTrades: 0,
+    lossTrades: 0,
+    winRatePct: 0,
+    chargesPaid: 0,
+    netWonAfterTaxes: 0,
+  });
+
+  const expiry = makeBucket("Expiry Day Trades", true);
+  const normal = makeBucket("Normal Day Trades", false);
+
+  for (const e of enrichedEntries) {
+    if (e.entry_type !== "TRADE") continue;
+    if (filter !== "ALL" && e.broker_name !== filter) continue;
+
+    const target = e.is_expiry_day ? expiry : normal;
+    target.trades += 1;
+    if (e.net_amount > 0) target.winTrades += 1;
+    else if (e.net_amount < 0) target.lossTrades += 1;
+    target.chargesPaid = round2(target.chargesPaid + e.charges);
+    target.netWonAfterTaxes = round2(target.netWonAfterTaxes + e.net_amount);
+  }
+
+  for (const b of [expiry, normal]) {
+    b.winRatePct = b.trades > 0 ? round2((b.winTrades / b.trades) * 100) : 0;
+  }
+
+  return [expiry, normal];
 }

@@ -38,6 +38,24 @@ export const STRATEGY_PRESETS = [
   "Trend Continuation",
 ] as const;
 
+export const MISTAKE_TAGS = [
+  "Followed Plan",
+  "FOMO",
+  "Overtrading",
+  "Revenge Trade",
+  "Early Exit",
+  "No Stop-Loss",
+  "Averaging Loser",
+] as const;
+
+export type MistakeTag = (typeof MISTAKE_TAGS)[number];
+
+export interface RiskRulesConfig {
+  enabled: boolean;
+  maxDailyLoss: number;
+  maxTradesPerDay: number;
+}
+
 export interface TaxBreakdown {
   brokerage: number;
   stt: number;
@@ -77,6 +95,8 @@ export interface LedgerEntry {
   net_amount: number;
   margin_used?: number;
   strategy?: string | null;
+  mistake_tag?: string | null;
+  is_expiry_day?: boolean;
   tax_breakdown?: TaxBreakdown | null;
   notes: string | null;
   tags: string[];
@@ -88,6 +108,8 @@ export interface EnrichedLedgerEntry extends LedgerEntry {
   broker_name: BrokerName;
   margin_used: number;
   strategy: string | null;
+  mistake_tag: string | null;
+  is_expiry_day: boolean;
   trade_roi_pct: number | null;
   broker_running_balance: number;
   combined_total_balance: number;
@@ -197,6 +219,25 @@ export interface StrategyPerformancePoint {
   roiPct: number;
 }
 
+export interface MistakeCostPoint {
+  mistakeTag: string;
+  trades: number;
+  grossPnl: number;
+  totalCharges: number;
+  netPnl: number;
+}
+
+export interface ExpiryComparisonBucket {
+  label: string;
+  isExpiry: boolean;
+  trades: number;
+  winTrades: number;
+  lossTrades: number;
+  winRatePct: number;
+  chargesPaid: number;
+  netWonAfterTaxes: number;
+}
+
 export interface ParsedImportRow {
   entry_date: string;
   broker_name: BrokerName;
@@ -213,6 +254,8 @@ export interface ParsedImportRow {
   net_amount: number;
   margin_used: number;
   strategy: string;
+  mistake_tag: string;
+  is_expiry_day: boolean;
   tax_breakdown?: TaxBreakdown | null;
   notes: string;
   tags: string[];

@@ -42,6 +42,8 @@ create table if not exists public.ledger_entries (
   net_amount numeric(12,2) not null default 0,
   margin_used numeric(12,2) not null default 0,
   strategy text,
+  mistake_tag text,
+  is_expiry_day boolean not null default false,
   tax_breakdown jsonb,
   notes text,
   tags text[] not null default '{}',
@@ -54,6 +56,10 @@ alter table public.ledger_entries
   add column if not exists margin_used numeric(12,2) not null default 0;
 alter table public.ledger_entries
   add column if not exists strategy text;
+alter table public.ledger_entries
+  add column if not exists mistake_tag text;
+alter table public.ledger_entries
+  add column if not exists is_expiry_day boolean not null default false;
 alter table public.ledger_entries
   add column if not exists tax_breakdown jsonb;
 
