@@ -55,7 +55,7 @@ export function KpiSummaryStrip({
   const winBarPct = kpi.tradingDays > 0 ? kpi.winRatePct : 0;
 
   return (
-    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {/* 1. Total Balance & Trading Capital */}
       <div
         ref={breakdownRef}

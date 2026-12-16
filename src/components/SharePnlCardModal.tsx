@@ -19,7 +19,7 @@ import {
   getWeekEndISO,
 } from "../utils/timeframeBoards";
 
-export type ShareCardScope = "OVERALL" | "TODAY" | "MONTH" | "WEEK";
+export type ShareCardScope = "OVERALL" | "TODAY" | "MONTH" | "WEEK" | "DAY";
 
 interface SharePnlCardModalProps {
   isOpen: boolean;
@@ -29,6 +29,7 @@ interface SharePnlCardModalProps {
   calYear: number;
   calMonth: number;
   weekStartISO?: string;
+  focusDate?: string | null;
   initialScope?: ShareCardScope;
 }
 
@@ -57,6 +58,7 @@ export function SharePnlCardModal({
   calYear,
   calMonth,
   weekStartISO,
+  focusDate,
   initialScope = "MONTH",
 }: SharePnlCardModalProps) {
   const [scope, setScope] = useState<ShareCardScope>(initialScope);
@@ -68,6 +70,7 @@ export function SharePnlCardModal({
   }, [isOpen, initialScope]);
 
   const todayIST = getTodayIST();
+  const targetDayISO = focusDate || todayIST;
   const activeWeekStart = weekStartISO ?? getMondayOfDateISO(todayIST);
   const activeWeekEnd = getWeekEndISO(activeWeekStart);
   const weekRangeLabel = formatWeekRangeLabel(activeWeekStart);
@@ -85,6 +88,7 @@ export function SharePnlCardModal({
       if (e.entry_type !== "TRADE") return false;
       if (activeFilter !== "ALL" && e.broker_name !== activeFilter) return false;
       if (scope === "OVERALL") return true;
+      if (scope === "DAY") return e.entry_date === targetDayISO;
       if (scope === "TODAY") return e.entry_date === todayIST;
       if (scope === "WEEK") {
         return e.entry_date >= activeWeekStart && e.entry_date <= activeWeekEnd;
@@ -141,16 +145,19 @@ export function SharePnlCardModal({
       periodTitle:
         scope === "OVERALL"
           ? "All-Time Trading Record"
-          : scope === "TODAY"
-            ? `Today · ${formatDateIN(todayIST)}`
-            : scope === "WEEK"
-              ? `Week ${weekNum} · ${weekRangeLabel}`
-              : monthLabel,
+          : scope === "DAY"
+            ? formatDateIN(targetDayISO)
+            : scope === "TODAY"
+              ? `Today · ${formatDateIN(todayIST)}`
+              : scope === "WEEK"
+                ? `Week ${weekNum} · ${weekRangeLabel}`
+                : monthLabel,
     };
   }, [
     enrichedEntries,
     activeFilter,
     scope,
+    targetDayISO,
     todayIST,
     activeWeekStart,
     activeWeekEnd,
@@ -389,9 +396,9 @@ export function SharePnlCardModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14]">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-[#1A1F29]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm sm:p-4">
+      <div className="flex max-h-[88vh] w-[calc(100vw-24px)] max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14] sm:w-full">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-[#1A1F29] sm:px-5 sm:py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
               <Share2 className="h-4 w-4" />
@@ -415,7 +422,7 @@ export function SharePnlCardModal({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {/* Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A]">
             <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-[#222835] dark:bg-[#0B0E14]">
@@ -463,6 +470,19 @@ export function SharePnlCardModal({
               >
                 Today
               </button>
+              {focusDate && (
+                <button
+                  type="button"
+                  onClick={() => setScope("DAY")}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                    scope === "DAY"
+                      ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  }`}
+                >
+                  {formatDateIN(focusDate)}
+                </button>
+              )}
             </div>
 
             <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-200">

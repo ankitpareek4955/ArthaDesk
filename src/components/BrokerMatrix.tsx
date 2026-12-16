@@ -130,7 +130,7 @@ export function BrokerMatrix({
       )}
 
       {/* 4 Broker Matrix Cards */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((s) => {
           const theme = BROKER_THEMES[s.broker.broker_name];
           const isSelected = activeFilter === s.broker.broker_name;

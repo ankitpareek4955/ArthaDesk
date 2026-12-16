@@ -186,6 +186,7 @@ export function App() {
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const [shareCardScope, setShareCardScope] =
     useState<ShareCardScope>("MONTH");
+  const [shareFocusDate, setShareFocusDate] = useState<string | null>(null);
 
   const [timeframe, setTimeframe] = useState<BoardTimeframe>(() => {
     try {
@@ -224,7 +225,11 @@ export function App() {
     setCalMonth(m - 1);
   };
 
-  const handleOpenShareCard = (scope: ShareCardScope = "MONTH") => {
+  const handleOpenShareCard = (
+    scope: ShareCardScope = "MONTH",
+    dateIso?: string,
+  ) => {
+    setShareFocusDate(dateIso ?? null);
     setShareCardScope(scope);
     setShareCardOpen(true);
   };
@@ -998,6 +1003,7 @@ export function App() {
         onSaveEntry={handleSaveEntry}
         onDeleteEntry={deleteEntry}
         onToggleHoliday={toggleHoliday}
+        onShareDay={(isoDate) => handleOpenShareCard("DAY", isoDate)}
       />
 
       <ImportBackupModal
@@ -1065,6 +1071,7 @@ export function App() {
         calYear={calYear}
         calMonth={calMonth}
         weekStartISO={weekStartISO}
+        focusDate={shareFocusDate}
         initialScope={shareCardScope}
       />
       </div>

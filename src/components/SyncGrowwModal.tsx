@@ -763,12 +763,12 @@ export function SyncGrowwModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm dark:bg-black/75 sm:p-4">
       <div
-        className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14] ${
+        className={`flex max-h-[88vh] w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14] sm:max-h-[94vh] sm:w-full ${
           tab === "SCREENSHOT" ? "max-w-6xl" : "max-w-4xl"
         }`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-[#1A1F29]">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-[#1A1F29] sm:px-5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]">
               <Zap className="h-4 w-4" />
@@ -798,7 +798,7 @@ export function SyncGrowwModal({
         </div>
 
         {/* Prominent Broker Selector Pill Bar + Download Hint */}
-        <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-3 dark:border-[#1A1F29] dark:bg-[#0E1118]">
+        <div className="border-b border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-[#1A1F29] dark:bg-[#0E1118] sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {BROKER_ORDER.map((broker) => {

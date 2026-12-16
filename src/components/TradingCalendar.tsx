@@ -17,6 +17,14 @@ interface TradingCalendarProps {
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+function formatMobileCellPnl(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1000) {
+    return formatINR(value, { showSign: true, compact: true });
+  }
+  return formatINR(value, { showSign: true, decimals: 0 });
+}
+
 export function TradingCalendar({
   year,
   month,
@@ -184,13 +192,13 @@ export function TradingCalendar({
       </div>
 
       {/* Day Grid */}
-      <div className="grid grid-cols-7 gap-1.5">
+      <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
         {cells.map((iso, idx) => {
           if (!iso) {
             return (
               <div
                 key={`empty-${idx}`}
-                className="min-h-[58px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[82px]"
+                className="min-h-[54px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[84px]"
               />
             );
           }
@@ -228,7 +236,7 @@ export function TradingCalendar({
               key={iso}
               type="button"
               onClick={() => onSelectDate(iso)}
-              className={`group relative flex min-h-[58px] flex-col justify-between rounded-lg border p-1 text-left transition sm:min-h-[82px] sm:p-2 ${cellStyle} ${
+              className={`group relative flex min-h-[54px] flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition sm:min-h-[84px] sm:p-2 ${cellStyle} ${
                 isSelected
                   ? "ring-2 ring-emerald-500 dark:ring-1 dark:ring-[#00D09C]"
                   : ""
@@ -236,7 +244,7 @@ export function TradingCalendar({
             >
               <div className="flex items-center justify-between gap-1">
                 <span
-                  className={`font-num inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-semibold ${
+                  className={`font-num inline-flex h-4 w-4 items-center justify-center rounded text-[11px] font-semibold sm:h-5 sm:w-5 sm:text-xs ${
                     isToday
                       ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
                       : weekend
@@ -247,18 +255,7 @@ export function TradingCalendar({
                   {dayNum}
                 </span>
 
-                {onSharePnlCard && (
-            <button
-              type="button"
-              onClick={onSharePnlCard}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              <span>Share P&amp;L Card</span>
-            </button>
-          )}
-
-          <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1">
                   {hasCapFlow && (
                     <span
                       className="h-1.5 w-1.5 rounded-full bg-indigo-500 dark:bg-indigo-400"
@@ -273,25 +270,46 @@ export function TradingCalendar({
                 </div>
               </div>
 
-              <div className="mt-1">
+              <div className="mt-0.5 w-full min-w-0 sm:mt-1">
                 {hasTrades ? (
-                  <p
-                    className={`font-num truncate text-xs font-semibold sm:text-[13px] ${
-                      netPnl > 0
-                        ? "text-emerald-700 dark:text-[#00D09C]"
-                        : netPnl < 0
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-slate-700 dark:text-slate-300"
-                    }`}
-                  >
-                    {formatINR(netPnl, { showSign: true, compact: true })}
-                  </p>
+                  <>
+                    <p
+                      className={`font-num truncate text-[10px] font-bold leading-tight sm:hidden ${
+                        netPnl > 0
+                          ? "text-emerald-700 dark:text-[#00D09C]"
+                          : netPnl < 0
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-slate-700 dark:text-slate-300"
+                      }`}
+                    >
+                      {formatMobileCellPnl(netPnl)}
+                    </p>
+                    <p
+                      className={`font-num hidden truncate text-xs font-bold leading-tight sm:block ${
+                        netPnl > 0
+                          ? "text-emerald-700 dark:text-[#00D09C]"
+                          : netPnl < 0
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-slate-700 dark:text-slate-300"
+                      }`}
+                    >
+                      {formatINR(netPnl, {
+                        showSign: true,
+                        compact: Math.abs(netPnl) >= 100000,
+                      })}
+                    </p>
+                  </>
                 ) : isHoliday ? (
-                  <p className="line-clamp-2 text-[10px] font-semibold leading-tight text-amber-700 dark:text-amber-300">
-                    {holidayName || "Holiday"}
-                  </p>
+                  <>
+                    <span className="inline-block max-w-full truncate rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-semibold leading-tight text-amber-800 dark:text-amber-300 sm:hidden">
+                      Holiday
+                    </span>
+                    <p className="hidden line-clamp-2 text-[10px] font-semibold leading-tight text-amber-700 dark:text-amber-300 sm:block">
+                      {holidayName || "Holiday"}
+                    </p>
+                  </>
                 ) : hasCapFlow ? (
-                  <p className="font-num truncate text-[10px] font-medium text-indigo-600 dark:text-indigo-300">
+                  <p className="font-num truncate text-[9px] font-medium leading-tight text-indigo-600 dark:text-indigo-300 sm:text-[10px]">
                     {(summary?.deposits ?? 0) > 0
                       ? `+${formatINR(summary?.deposits ?? 0, { compact: true })}`
                       : `-${formatINR(summary?.withdrawals ?? 0, { compact: true })}`}

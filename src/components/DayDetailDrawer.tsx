@@ -8,6 +8,7 @@ import {
   Mic,
   MicOff,
   Plus,
+  Share2,
   Trash2,
   TrendingUp,
   Upload,
@@ -49,6 +50,7 @@ interface DayDetailDrawerProps {
   onSaveEntry: (input: NewEntryInput, editId?: string) => Promise<void>;
   onDeleteEntry: (id: string) => Promise<void>;
   onToggleHoliday: (date: string, name: string) => Promise<void>;
+  onShareDay?: (isoDate: string) => void;
 }
 
 const CUSTOM_OPTION = "__CUSTOM__";
@@ -66,6 +68,7 @@ export function DayDetailDrawer({
   onSaveEntry,
   onDeleteEntry,
   onToggleHoliday,
+  onShareDay,
 }: DayDetailDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>(initialTab);
   const [brokerId, setBrokerId] = useState<string>(primaryBrokerId);
@@ -477,7 +480,7 @@ export function DayDetailDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm dark:bg-black/75">
       <div className="flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14]">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-[#1A1F29]">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-[#1A1F29] sm:px-5 sm:py-4">
           <div>
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               {editingEntry
@@ -511,17 +514,29 @@ export function DayDetailDrawer({
             </div>
 
             {daySummary && daySummary.tradeCount > 0 && (
-              <div className="text-xs">
-                <span className="text-slate-500">Day Net: </span>
-                <span
-                  className={`font-num font-semibold ${
-                    daySummary.netPnl >= 0
-                      ? "text-emerald-600 dark:text-[#00D09C]"
-                      : "text-red-600 dark:text-red-400"
-                  }`}
-                >
-                  {formatINR(daySummary.netPnl, { showSign: true })}
-                </span>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div>
+                  <span className="text-slate-500">Day Net: </span>
+                  <span
+                    className={`font-num font-semibold ${
+                      daySummary.netPnl >= 0
+                        ? "text-emerald-600 dark:text-[#00D09C]"
+                        : "text-red-600 dark:text-red-400"
+                    }`}
+                  >
+                    {formatINR(daySummary.netPnl, { showSign: true })}
+                  </span>
+                </div>
+                {onShareDay && (
+                  <button
+                    type="button"
+                    onClick={() => onShareDay(date)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                  >
+                    <Share2 className="h-3 w-3" />
+                    <span>Share This Day&apos;s P&amp;L</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

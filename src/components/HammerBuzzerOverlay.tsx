@@ -8,7 +8,16 @@ interface ActiveBurst {
   id: number;
   x: number;
   y: number;
+  size: number;
   forced?: boolean;
+}
+
+function getMobileResponsiveStage() {
+  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+  return {
+    size: isMobile ? 165 : 230,
+    pad: isMobile ? 90 : 130,
+  };
 }
 
 export function triggerHammerBuzzerAlert(options?: {
@@ -189,7 +198,7 @@ function isIconClickTarget(target: EventTarget | null): HTMLElement | null {
 }
 
 function clampToViewport(rawX: number, rawY: number, el: HTMLElement) {
-  const pad = 130;
+  const { size, pad } = getMobileResponsiveStage();
   let x = rawX;
   let y = rawY;
 
@@ -206,6 +215,7 @@ function clampToViewport(rawX: number, rawY: number, el: HTMLElement) {
   return {
     x: Math.min(maxX, Math.max(pad, x)),
     y: Math.min(maxY, Math.max(pad, y)),
+    size,
   };
 }
 
@@ -214,17 +224,17 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
   const nextIdRef = useRef(1);
   const timerRef = useRef<number | null>(null);
 
-  const spawnBurst = useRef<(x: number, y: number, forced?: boolean) => void>(
-    () => {},
-  );
+  const spawnBurst = useRef<
+    (x: number, y: number, size: number, forced?: boolean) => void
+  >(() => {});
 
-  spawnBurst.current = (x: number, y: number, forced = false) => {
+  spawnBurst.current = (x: number, y: number, size: number, forced = false) => {
     const id = nextIdRef.current++;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
 
-    setActiveBurst({ id, x, y, forced });
+    setActiveBurst({ id, x, y, size, forced });
     playHammerBuzzerSound();
 
     timerRef.current = window.setTimeout(() => {
@@ -241,7 +251,7 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
       const force = Boolean(detail?.force);
       if (!enabled && !force) return;
 
-      const pad = 130;
+      const { size, pad } = getMobileResponsiveStage();
       const rawX = detail?.x ?? window.innerWidth / 2;
       const rawY = detail?.y ?? Math.min(220, window.innerHeight * 0.3);
       const x = Math.min(
@@ -252,7 +262,7 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
         Math.max(pad, window.innerHeight - pad),
         Math.max(pad, rawY),
       );
-      spawnBurst.current(x, y, force);
+      spawnBurst.current(x, y, size, force);
     };
 
     window.addEventListener("arthadesk:hammer-buzzer", handleCustomTrigger);
@@ -275,8 +285,8 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
       const matched = isIconClickTarget(e.target);
       if (!matched) return;
 
-      const { x, y } = clampToViewport(e.clientX, e.clientY, matched);
-      spawnBurst.current(x, y, false);
+      const { x, y, size } = clampToViewport(e.clientX, e.clientY, matched);
+      spawnBurst.current(x, y, size, false);
     };
 
     document.addEventListener("click", handleCaptureClick, true);
@@ -303,8 +313,13 @@ export function HammerBuzzerOverlay({ enabled }: HammerBuzzerOverlayProps) {
     >
       <div
         key={activeBurst.id}
-        className="hb-widget pointer-events-none fixed h-[230px] w-[230px]"
-        style={{ left: activeBurst.x, top: activeBurst.y }}
+        className="hb-widget pointer-events-none fixed"
+        style={{
+          left: activeBurst.x,
+          top: activeBurst.y,
+          width: activeBurst.size,
+          height: activeBurst.size,
+        }}
       >
         <svg
           viewBox="0 0 230 230"
