@@ -3,7 +3,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Github,
-  Hammer,
   Moon,
   Sun,
   Terminal,
@@ -15,8 +14,6 @@ import { formatINR } from "../utils/formatters";
 interface LandingPageProps {
   onLaunchDashboard: () => void;
   onEnterGuestDemo: () => void;
-  hammerFxEnabled: boolean;
-  onToggleHammerFx: () => void;
 }
 
 interface PreviewDay {
@@ -352,8 +349,6 @@ function ZerodhaLogoMark() {
 export function LandingPage({
   onLaunchDashboard,
   onEnterGuestDemo,
-  hammerFxEnabled,
-  onToggleHammerFx,
 }: LandingPageProps) {
   const { isDark, toggleTheme } = useTheme();
   const [previewFilter, setPreviewFilter] = useState<BrokerFilter>("ALL");
@@ -434,42 +429,6 @@ export function LandingPage({
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Hammer FX Toggle */}
-            <button
-              type="button"
-              onClick={onToggleHammerFx}
-              aria-pressed={hammerFxEnabled}
-              aria-label={
-                hammerFxEnabled ? "Disable Hammer FX" : "Enable Hammer FX"
-              }
-              title={
-                hammerFxEnabled
-                  ? "Hammer & Red Buzzer FX: ON (Click to disable)"
-                  : "Hammer & Red Buzzer FX: OFF (Click to enable)"
-              }
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-                hammerFxEnabled
-                  ? "border-red-300 bg-red-50 text-red-700 hover:border-red-400 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300 dark:hover:border-red-400/50"
-                  : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400 dark:hover:border-white/25 dark:hover:text-slate-200"
-              }`}
-            >
-              <Hammer
-                className={`h-3.5 w-3.5 ${
-                  hammerFxEnabled
-                    ? "text-red-500 dark:text-red-400"
-                    : "text-slate-400 dark:text-slate-500"
-                }`}
-              />
-              <span className="hidden sm:inline">Hammer FX</span>
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  hammerFxEnabled
-                    ? "bg-red-500 dark:bg-red-400"
-                    : "bg-slate-300 dark:bg-slate-600"
-                }`}
-              />
-            </button>
-
             {/* Global Sun / Moon Toggle */}
             <button
               type="button"

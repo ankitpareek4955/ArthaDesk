@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { AlertOctagon, CheckCircle2, ShieldAlert, X } from "lucide-react";
 import type { RiskRulesConfig } from "../types/trading";
 import { formatINR } from "../utils/formatters";
-import { triggerHammerBuzzerAlert } from "./HammerBuzzerOverlay";
 
 interface RiskRulesModalProps {
   isOpen: boolean;
@@ -65,7 +64,7 @@ export function RiskRulesModal({
                 Risk Rules &amp; Daily Kill-Switch
               </h2>
               <p className="text-[11px] text-slate-500">
-                Guardrails saved per user · triggers Hammer &amp; Red Buzzer on breach
+                Guardrails saved per user · triggers Daily Kill-Switch warning banner on breach
               </p>
             </div>
           </div>
@@ -168,15 +167,7 @@ export function RiskRulesModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => triggerHammerBuzzerAlert({ force: true })}
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20"
-            >
-              Test Kill-Switch Buzzer
-            </button>
-
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="submit"
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"

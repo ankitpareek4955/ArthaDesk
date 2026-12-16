@@ -4,7 +4,6 @@ import {
   Calculator,
   Calendar,
   Download,
-  Hammer,
   LayoutGrid,
   ListOrdered,
   LogIn,
@@ -40,8 +39,6 @@ interface HeaderBarProps {
   onOpenAuthScreen: () => void;
   onBackToLanding?: () => void;
   onSignOut: () => void;
-  hammerFxEnabled: boolean;
-  onToggleHammerFx: () => void;
   onOpenLotCalc: () => void;
   onOpenRiskRules: () => void;
   isKillSwitchActive: boolean;
@@ -83,8 +80,6 @@ export function HeaderBar({
   onOpenAuthScreen,
   onBackToLanding,
   onSignOut,
-  hammerFxEnabled,
-  onToggleHammerFx,
   onOpenLotCalc,
   onOpenRiskRules,
   isKillSwitchActive,
@@ -249,42 +244,6 @@ export function HeaderBar({
               <span className="hidden lg:inline">Import / Backup</span>
             </button>
 
-            {/* Hammer FX Toggle */}
-            <button
-              type="button"
-              onClick={onToggleHammerFx}
-              aria-pressed={hammerFxEnabled}
-              aria-label={
-                hammerFxEnabled ? "Disable Hammer FX" : "Enable Hammer FX"
-              }
-              title={
-                hammerFxEnabled
-                  ? "Hammer & Red Buzzer FX: ON (Click to disable)"
-                  : "Hammer & Red Buzzer FX: OFF (Click to enable)"
-              }
-              className={`hidden h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition md:inline-flex ${
-                hammerFxEnabled
-                  ? "border-red-300 bg-red-50 text-red-700 hover:border-red-400 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300 dark:hover:border-red-400/50"
-                  : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400 dark:hover:border-[#323A4C] dark:hover:text-slate-200"
-              }`}
-            >
-              <Hammer
-                className={`h-3.5 w-3.5 ${
-                  hammerFxEnabled
-                    ? "text-red-500 dark:text-red-400"
-                    : "text-slate-400 dark:text-slate-500"
-                }`}
-              />
-              <span className="hidden lg:inline">Hammer FX</span>
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  hammerFxEnabled
-                    ? "bg-red-500 dark:bg-red-400"
-                    : "bg-slate-300 dark:bg-slate-600"
-                }`}
-              />
-            </button>
-
             {/* Sun / Moon Theme Toggle */}
             <button
               type="button"
@@ -405,18 +364,6 @@ export function HeaderBar({
             >
               <Download className="h-3 w-3" />
               <span>Import / Backup</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleHammerFx}
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-medium ${
-                hammerFxEnabled
-                  ? "border-red-300 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
-                  : "border-slate-200 bg-white text-slate-500 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400"
-              }`}
-            >
-              <Hammer className="h-3 w-3" />
-              <span>Hammer FX</span>
             </button>
           </div>
         </div>

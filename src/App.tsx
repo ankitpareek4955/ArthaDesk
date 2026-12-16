@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertOctagon,
@@ -18,10 +18,6 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
-import {
-  HammerBuzzerOverlay,
-  triggerHammerBuzzerAlert,
-} from "./components/HammerBuzzerOverlay";
 import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
@@ -72,7 +68,6 @@ import {
 } from "./utils/timeframeBoards";
 
 const DEMO_GATE_KEY = "tradeledger_in_entered_demo";
-const HAMMER_FX_KEY = "arthadesk_hammer_fx";
 const BOARD_TIMEFRAME_KEY = "arthadesk_board_timeframe";
 const DEFAULT_RISK_RULES: RiskRulesConfig = {
   enabled: true,
@@ -255,25 +250,6 @@ export function App() {
     setSyncInitialBroker(broker);
     setSyncModalOpen(true);
   };
-  const [hammerFxEnabled, setHammerFxEnabled] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(HAMMER_FX_KEY) !== "false";
-    } catch {
-      return true;
-    }
-  });
-
-  const handleToggleHammerFx = () => {
-    setHammerFxEnabled((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(HAMMER_FX_KEY, String(next));
-      } catch {
-        // Ignore storage restrictions
-      }
-      return next;
-    });
-  };
 
   const enrichedEntries = useMemo(
     () => enrichLedgerEntries(brokers, entries),
@@ -402,33 +378,6 @@ export function App() {
     };
   }, [isRealDeskActive, riskRules, todayKillStats]);
 
-  // Programmatically trigger Hammer & Red Buzzer once when a breach occurs/escalates after hydration
-  const killHydratedRef = useRef(false);
-  const prevKillSigRef = useRef<string>("");
-
-  useEffect(() => {
-    if (!isRealDeskActive || dataLoading) {
-      killHydratedRef.current = false;
-      prevKillSigRef.current = "";
-      return;
-    }
-
-    const sig = killSwitchStatus.active
-      ? `${todayKillStats.todayTradeCount}|${todayKillStats.todayNetPnl}|${killSwitchStatus.reasons.join(";")}`
-      : "";
-
-    if (!killHydratedRef.current) {
-      killHydratedRef.current = true;
-      prevKillSigRef.current = sig;
-      return;
-    }
-
-    if (killSwitchStatus.active && sig !== prevKillSigRef.current) {
-      triggerHammerBuzzerAlert({ force: true });
-    }
-    prevKillSigRef.current = sig;
-  }, [isRealDeskActive, dataLoading, killSwitchStatus, todayKillStats]);
-
   const handleEnterDemo = () => {
     try {
       sessionStorage.setItem(DEMO_GATE_KEY, "1");
@@ -472,80 +421,64 @@ export function App() {
   // Password recovery link flow (Set New Password)
   if (passwordRecoveryMode) {
     return (
-      <>
-        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
-        <AuthScreen
-          initialMode="recovery"
-          onPasswordResetComplete={() => {
-            clearPasswordRecovery();
-            if (user) {
-              setWorkspaceMode("REAL");
-              setEntryStage("DASHBOARD");
-            } else {
-              setEntryStage("AUTH");
-            }
-          }}
-          onEnterDemo={() => {
-            clearPasswordRecovery();
-            handleEnterDemo();
-          }}
-          onBackToLanding={() => {
-            clearPasswordRecovery();
-            setEntryStage("LANDING");
-          }}
-          hasActiveDemoSession={enteredDemo}
-        />
-      </>
+      <AuthScreen
+        initialMode="recovery"
+        onPasswordResetComplete={() => {
+          clearPasswordRecovery();
+          if (user) {
+            setWorkspaceMode("REAL");
+            setEntryStage("DASHBOARD");
+          } else {
+            setEntryStage("AUTH");
+          }
+        }}
+        onEnterDemo={() => {
+          clearPasswordRecovery();
+          handleEnterDemo();
+        }}
+        onBackToLanding={() => {
+          clearPasswordRecovery();
+          setEntryStage("LANDING");
+        }}
+        hasActiveDemoSession={enteredDemo}
+      />
     );
   }
 
   // Landing screen when user hasn't entered Dashboard/Auth (unless returning via logo)
   if (!user && entryStage === "LANDING") {
     return (
-      <>
-        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
-        <LandingPage
-          onLaunchDashboard={handleLaunchDashboard}
-          onEnterGuestDemo={handleEnterDemo}
-          hammerFxEnabled={hammerFxEnabled}
-          onToggleHammerFx={handleToggleHammerFx}
-        />
-      </>
+      <LandingPage
+        onLaunchDashboard={handleLaunchDashboard}
+        onEnterGuestDemo={handleEnterDemo}
+      />
     );
   }
 
   // Full-page Login / Sign-up screen
   if (!user && entryStage === "AUTH") {
     return (
-      <>
-        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
-        <AuthScreen
-          onEnterDemo={handleEnterDemo}
-          onBackToLanding={() => setEntryStage("LANDING")}
-          hasActiveDemoSession={enteredDemo}
-        />
-      </>
+      <AuthScreen
+        onEnterDemo={handleEnterDemo}
+        onBackToLanding={() => setEntryStage("LANDING")}
+        hasActiveDemoSession={enteredDemo}
+      />
     );
   }
 
   // Also allow authenticated users to visit LandingPage if they explicitly clicked brand logo
   if (user && entryStage === "LANDING") {
     return (
-      <>
-        <HammerBuzzerOverlay enabled={hammerFxEnabled} />
-        <LandingPage
-          onLaunchDashboard={() => {
-            setWorkspaceMode("REAL");
-            setEntryStage("DASHBOARD");
-          }}
-          onEnterGuestDemo={() => {
-            setWorkspaceMode("DEMO");
-            setEntryStage("DASHBOARD");
-          }}
-          hammerFxEnabled={hammerFxEnabled}
-          onToggleHammerFx={handleToggleHammerFx}
-        />
-      </>
+      <LandingPage
+        onLaunchDashboard={() => {
+          setWorkspaceMode("REAL");
+          setEntryStage("DASHBOARD");
+        }}
+        onEnterGuestDemo={() => {
+          setWorkspaceMode("DEMO");
+          setEntryStage("DASHBOARD");
+        }}
+      />
     );
   }
 
@@ -585,36 +518,32 @@ export function App() {
   };
 
   return (
-    <>
-      <HammerBuzzerOverlay enabled={hammerFxEnabled} />
-      <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
-        <HeaderBar
-          activeFilter={activeFilter}
-          onFilterChange={setActiveFilter}
-          activeView={activeView}
-          onViewChange={setActiveView}
-          user={user}
-          isDemoMode={isDemoMode}
-          workspaceMode={user ? workspaceMode : "DEMO"}
-          onWorkspaceModeChange={handleWorkspaceModeChange}
-          onOpenSyncGroww={() =>
-            handleOpenSyncBroker(activeFilter !== "ALL" ? activeFilter : "Groww")
-          }
-          onOpenQuickTrade={handleOpenQuickTrade}
-          onOpenCapitalModal={handleOpenCapitalModal}
-          onOpenImportModal={() => setImportModalOpen(true)}
-          onOpenAuthScreen={() => setEntryStage("AUTH")}
-          onBackToLanding={() => setEntryStage("LANDING")}
-          onSignOut={async () => {
-            await signOut();
-            setEntryStage("LANDING");
-          }}
-          hammerFxEnabled={hammerFxEnabled}
-          onToggleHammerFx={handleToggleHammerFx}
-          onOpenLotCalc={() => setLotCalcModalOpen(true)}
-          onOpenRiskRules={() => setRiskRulesModalOpen(true)}
-          isKillSwitchActive={killSwitchStatus.active}
-        />
+    <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
+      <HeaderBar
+        activeFilter={activeFilter}
+        onFilterChange={setActiveFilter}
+        activeView={activeView}
+        onViewChange={setActiveView}
+        user={user}
+        isDemoMode={isDemoMode}
+        workspaceMode={user ? workspaceMode : "DEMO"}
+        onWorkspaceModeChange={handleWorkspaceModeChange}
+        onOpenSyncGroww={() =>
+          handleOpenSyncBroker(activeFilter !== "ALL" ? activeFilter : "Groww")
+        }
+        onOpenQuickTrade={handleOpenQuickTrade}
+        onOpenCapitalModal={handleOpenCapitalModal}
+        onOpenImportModal={() => setImportModalOpen(true)}
+        onOpenAuthScreen={() => setEntryStage("AUTH")}
+        onBackToLanding={() => setEntryStage("LANDING")}
+        onSignOut={async () => {
+          await signOut();
+          setEntryStage("LANDING");
+        }}
+        onOpenLotCalc={() => setLotCalcModalOpen(true)}
+        onOpenRiskRules={() => setRiskRulesModalOpen(true)}
+        isKillSwitchActive={killSwitchStatus.active}
+      />
 
       <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
         {killSwitchStatus.active && (
@@ -1074,8 +1003,7 @@ export function App() {
         focusDate={shareFocusDate}
         initialScope={shareCardScope}
       />
-      </div>
-    </>
+    </div>
   );
 }
 
