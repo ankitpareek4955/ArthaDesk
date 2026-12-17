@@ -684,6 +684,9 @@ export function generateOfflineQuantReply(
 }
 
 export const GEMINI_MODEL_CACHE_KEY = "arthachat_gemini_model";
+export const GROQ_MODEL_CACHE_KEY = "arthachat_groq_model";
+
+const RETRYABLE_HTTP_STATUSES = new Set([400, 404, 429, 500, 503]);
 
 const EXCLUDED_GEMINI_TERMS = [
   "embedding",
@@ -697,29 +700,50 @@ const EXCLUDED_GEMINI_TERMS = [
   "aqa",
 ];
 
-export function getCachedGeminiModel(): string {
+const EXCLUDED_GROQ_TERMS = [
+  "whisper",
+  "tts",
+  "playai",
+  "orpheus",
+  "guard",
+  "safeguard",
+  "embed",
+  "moderation",
+];
+
+function readLocalModelCache(key: string): string {
   try {
-    return (localStorage.getItem(GEMINI_MODEL_CACHE_KEY) || "").trim();
+    return (localStorage.getItem(key) || "").trim();
   } catch {
     return "";
   }
 }
 
-export function setCachedGeminiModel(modelId: string): void {
+function writeLocalModelCache(key: string, modelId: string): void {
   try {
-    localStorage.setItem(GEMINI_MODEL_CACHE_KEY, modelId);
+    localStorage.setItem(key, modelId);
   } catch {
     // Ignore storage limits
   }
 }
 
-export function clearCachedGeminiModel(): void {
+function deleteLocalModelCache(key: string): void {
   try {
-    localStorage.removeItem(GEMINI_MODEL_CACHE_KEY);
+    localStorage.removeItem(key);
   } catch {
     // Ignore storage limits
   }
 }
+
+export const getCachedGeminiModel = () =>
+  readLocalModelCache(GEMINI_MODEL_CACHE_KEY);
+export const clearCachedGeminiModel = () =>
+  deleteLocalModelCache(GEMINI_MODEL_CACHE_KEY);
+
+export const getCachedGroqModel = () =>
+  readLocalModelCache(GROQ_MODEL_CACHE_KEY);
+export const clearCachedGroqModel = () =>
+  deleteLocalModelCache(GROQ_MODEL_CACHE_KEY);
 
 function scoreGeminiModel(modelId: string): number {
   const lower = modelId.toLowerCase();
@@ -797,12 +821,92 @@ async function discoverGeminiCandidates(
   return unique;
 }
 
-class GeminiHttpError extends Error {
+class ProviderHttpError extends Error {
   status: number;
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
+}
+
+function isRetryableModelError(err: unknown): boolean {
+  if (!(err instanceof ProviderHttpError)) return false;
+  if (!RETRYABLE_HTTP_STATUSES.has(err.status)) return false;
+  // Don't retry multiple candidates if the API key itself was rejected
+  if (err.status === 400 && /api[_ ]?key/i.test(err.message)) {
+    return false;
+  }
+  return true;
+}
+
+async function executeWithModelFallback(params: {
+  providerLabel: string;
+  cachedModel: string;
+  clearCache: () => void;
+  saveCache: (modelId: string) => void;
+  discoverCandidates: () => Promise<string[]>;
+  attemptModel: (modelId: string) => Promise<string>;
+  maxCandidates?: number;
+}): Promise<{ reply: string; modelId: string }> {
+  const {
+    providerLabel,
+    cachedModel,
+    clearCache,
+    saveCache,
+    discoverCandidates,
+    attemptModel,
+    maxCandidates = 4,
+  } = params;
+
+  const tried = new Set<string>();
+  let lastErr: unknown = null;
+
+  if (cachedModel) {
+    tried.add(cachedModel);
+    try {
+      const reply = await attemptModel(cachedModel);
+      return { reply, modelId: cachedModel };
+    } catch (err) {
+      lastErr = err;
+      if (isRetryableModelError(err)) {
+        clearCache();
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  const candidates = await discoverCandidates();
+  const remaining = candidates.filter((id) => !tried.has(id));
+  const limit = Math.max(1, maxCandidates - tried.size);
+  const queue = remaining.slice(0, limit);
+
+  if (queue.length === 0) {
+    if (lastErr instanceof Error) throw lastErr;
+    throw new Error(
+      `No active text chat models available on ${providerLabel} for this API key.`,
+    );
+  }
+
+  for (const candidateId of queue) {
+    tried.add(candidateId);
+    try {
+      const reply = await attemptModel(candidateId);
+      saveCache(candidateId);
+      return { reply, modelId: candidateId };
+    } catch (err) {
+      lastErr = err;
+      if (isRetryableModelError(err)) {
+        clearCache();
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error(`${providerLabel} models exhausted without a valid response.`);
 }
 
 async function postGeminiGenerateContent(
@@ -845,7 +949,7 @@ async function postGeminiGenerateContent(
 
   if (!res.ok) {
     const errBody = await res.text().catch(() => "");
-    throw new GeminiHttpError(
+    throw new ProviderHttpError(
       res.status,
       `Gemini API HTTP ${res.status} (${modelId}): ${errBody.slice(0, 140)}`,
     );
@@ -871,73 +975,155 @@ async function callGemini(
 ): Promise<{ reply: string; modelId: string }> {
   const cleanKey = apiKey.trim();
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 25000);
+  const timeout = window.setTimeout(() => controller.abort(), 28000);
 
   try {
-    const tried = new Set<string>();
-    const cachedModel = getCachedGeminiModel();
-
-    if (cachedModel) {
-      tried.add(cachedModel);
-      try {
-        const reply = await postGeminiGenerateContent(
+    return await executeWithModelFallback({
+      providerLabel: "Gemini",
+      cachedModel: getCachedGeminiModel(),
+      clearCache: clearCachedGeminiModel,
+      saveCache: (id) => writeLocalModelCache(GEMINI_MODEL_CACHE_KEY, id),
+      discoverCandidates: () =>
+        discoverGeminiCandidates(cleanKey, controller.signal),
+      attemptModel: (modelId) =>
+        postGeminiGenerateContent(
           cleanKey,
-          cachedModel,
+          modelId,
           systemPrompt,
           history,
           userText,
           controller.signal,
-        );
-        return { reply, modelId: cachedModel };
-      } catch (err) {
-        // On 404 for cached model, clear cache and rediscover live models below
-        if (err instanceof GeminiHttpError && err.status === 404) {
-          clearCachedGeminiModel();
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    const candidates = await discoverGeminiCandidates(cleanKey, controller.signal);
-    const remaining = candidates.filter((id) => !tried.has(id));
-
-    if (remaining.length === 0) {
-      throw new Error(
-        "No active text Gemini generateContent models available for this API key.",
-      );
-    }
-
-    let lastErr: unknown = null;
-    for (const candidateId of remaining) {
-      tried.add(candidateId);
-      try {
-        const reply = await postGeminiGenerateContent(
-          cleanKey,
-          candidateId,
-          systemPrompt,
-          history,
-          userText,
-          controller.signal,
-        );
-        setCachedGeminiModel(candidateId);
-        return { reply, modelId: candidateId };
-      } catch (err) {
-        lastErr = err;
-        if (err instanceof GeminiHttpError && err.status === 404) {
-          clearCachedGeminiModel();
-          continue;
-        }
-        throw err;
-      }
-    }
-
-    throw lastErr instanceof Error
-      ? lastErr
-      : new Error("All discovered Gemini models returned 404.");
+        ),
+      maxCandidates: 4,
+    });
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+function scoreGroqModel(modelId: string): number {
+  const lower = modelId.toLowerCase();
+  let score = 500;
+
+  if (lower.includes("llama-4")) score = 1000;
+  else if (lower.includes("llama-3.3")) score = 920;
+  else if (lower.includes("llama-3.1")) score = 860;
+  else if (lower.includes("qwen")) score = 850;
+  else if (lower.includes("deepseek")) score = 840;
+  else if (lower.includes("gpt-oss")) score = 830;
+  else if (lower.includes("llama-3")) score = 800;
+  else if (lower.includes("compound")) score = 790;
+  else if (lower.includes("gemma")) score = 760;
+
+  if (
+    lower.includes("maverick") ||
+    lower.includes("scout") ||
+    lower.includes("70b") ||
+    lower.includes("120b")
+  ) {
+    score += 80;
+  } else if (lower.includes("versatile")) {
+    score += 70;
+  } else if (lower.includes("32b") || lower.includes("20b")) {
+    score += 50;
+  } else if (lower.includes("instant") || lower.includes("8b")) {
+    score += 40;
+  }
+
+  return score;
+}
+
+interface GroqListModelsResponse {
+  data?: Array<{
+    id?: string;
+    active?: boolean;
+  }>;
+}
+
+async function discoverGroqCandidates(
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const res = await fetch("https://api.groq.com/openai/v1/models", {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    signal,
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new ProviderHttpError(
+      res.status,
+      `Groq ListModels HTTP ${res.status}: ${errBody.slice(0, 140)}`,
+    );
+  }
+
+  const json = (await res.json()) as GroqListModelsResponse;
+  const models = Array.isArray(json.data) ? json.data : [];
+
+  const filtered = models
+    .filter((m) => {
+      if (m.active === false) return false;
+      const id = (m.id || "").trim();
+      if (!id) return false;
+      const lower = id.toLowerCase();
+      return !EXCLUDED_GROQ_TERMS.some((term) => lower.includes(term));
+    })
+    .map((m) => (m.id || "").trim());
+
+  const unique = Array.from(new Set(filtered));
+  unique.sort((a, b) => scoreGroqModel(b) - scoreGroqModel(a));
+  return unique;
+}
+
+async function postGroqChatCompletion(
+  apiKey: string,
+  modelId: string,
+  systemPrompt: string,
+  history: ArthaChatMessage[],
+  userText: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const messages = [
+    { role: "system", content: systemPrompt },
+    ...history.slice(-8).map((m) => ({
+      role: m.role,
+      content: m.content,
+    })),
+    { role: "user", content: userText },
+  ];
+
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    signal,
+    body: JSON.stringify({
+      model: modelId,
+      messages,
+      temperature: 0.35,
+      max_tokens: 900,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new ProviderHttpError(
+      res.status,
+      `Groq API HTTP ${res.status} (${modelId}): ${errBody.slice(0, 140)}`,
+    );
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = json.choices?.[0]?.message?.content ?? "";
+  if (!text.trim()) throw new Error(`Empty response from ${modelId}.`);
+  return text.trim();
 }
 
 async function callGroq(
@@ -945,46 +1131,30 @@ async function callGroq(
   systemPrompt: string,
   history: ArthaChatMessage[],
   userText: string,
-): Promise<string> {
+): Promise<{ reply: string; modelId: string }> {
+  const cleanKey = apiKey.trim();
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 22000);
+  const timeout = window.setTimeout(() => controller.abort(), 28000);
 
   try {
-    const messages = [
-      { role: "system", content: systemPrompt },
-      ...history.slice(-8).map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
-      { role: "user", content: userText },
-    ];
-
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
-        messages,
-        temperature: 0.35,
-        max_tokens: 900,
-      }),
+    return await executeWithModelFallback({
+      providerLabel: "Groq",
+      cachedModel: getCachedGroqModel(),
+      clearCache: clearCachedGroqModel,
+      saveCache: (id) => writeLocalModelCache(GROQ_MODEL_CACHE_KEY, id),
+      discoverCandidates: () =>
+        discoverGroqCandidates(cleanKey, controller.signal),
+      attemptModel: (modelId) =>
+        postGroqChatCompletion(
+          cleanKey,
+          modelId,
+          systemPrompt,
+          history,
+          userText,
+          controller.signal,
+        ),
+      maxCandidates: 4,
     });
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      throw new Error(`Groq API HTTP ${res.status}: ${errBody.slice(0, 140)}`);
-    }
-
-    const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const text = json.choices?.[0]?.message?.content ?? "";
-    if (!text.trim()) throw new Error("Empty Groq response.");
-    return text.trim();
   } finally {
     window.clearTimeout(timeout);
   }
@@ -1001,7 +1171,7 @@ export async function runArthaChatTurn(params: {
 }): Promise<{
   reply: string;
   engineUsed: string;
-  detectedGeminiModel?: string;
+  detectedModel?: string;
 }> {
   const {
     userText,
@@ -1059,8 +1229,17 @@ export async function runArthaChatTurn(params: {
 
   try {
     if (settings.provider === "groq") {
-      const reply = await callGroq(apiKey, systemPrompt, history, userText);
-      return { reply, engineUsed: "Groq Llama 3.3 70B" };
+      const { reply, modelId } = await callGroq(
+        apiKey,
+        systemPrompt,
+        history,
+        userText,
+      );
+      return {
+        reply,
+        engineUsed: `Groq · ${modelId}`,
+        detectedModel: modelId,
+      };
     }
     const { reply, modelId } = await callGemini(
       apiKey,
@@ -1071,7 +1250,7 @@ export async function runArthaChatTurn(params: {
     return {
       reply,
       engineUsed: `Gemini · ${modelId}`,
-      detectedGeminiModel: modelId,
+      detectedModel: modelId,
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "Cloud LLM request failed";

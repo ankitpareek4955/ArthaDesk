@@ -39,8 +39,10 @@ import type {
 } from "../types/trading";
 import {
   clearCachedGeminiModel,
+  clearCachedGroqModel,
   compileLiveDeskContext,
   getCachedGeminiModel,
+  getCachedGroqModel,
   getEffectiveApiKey,
   matchStrategyLedgerStats,
   runArthaChatTurn,
@@ -224,6 +226,9 @@ export function ArthaChat({
   const [activeGeminiModel, setActiveGeminiModel] = useState<string>(() =>
     getCachedGeminiModel(),
   );
+  const [activeGroqModel, setActiveGroqModel] = useState<string>(() =>
+    getCachedGroqModel(),
+  );
 
   // Chat state
   const [messages, setMessages] = useState<ArthaChatMessage[]>([
@@ -271,7 +276,9 @@ export function ArthaChat({
   const persistSettings = (next: ArthaChatSettings) => {
     if (next.apiKey !== settings.apiKey) {
       clearCachedGeminiModel();
+      clearCachedGroqModel();
       setActiveGeminiModel("");
+      setActiveGroqModel("");
     }
     setSettings(next);
     try {
@@ -291,6 +298,8 @@ export function ArthaChat({
   };
 
   const hasCloudKey = Boolean(getEffectiveApiKey(settings));
+  const activeDetectedModel =
+    settings.provider === "groq" ? activeGroqModel : activeGeminiModel;
   const deskContextLabel = isDemoMode || workspaceMode === "DEMO" ? "Demo Desk" : "Live Desk";
 
   const liveDeskContext = useMemo(
@@ -332,7 +341,7 @@ export function ArthaChat({
     setSending(true);
 
     try {
-      const { reply, engineUsed, detectedGeminiModel } = await runArthaChatTurn({
+      const { reply, engineUsed, detectedModel } = await runArthaChatTurn({
         userText: raw,
         history: nextHistory,
         ctx: liveDeskContext,
@@ -342,10 +351,10 @@ export function ArthaChat({
         onAddRuleCommand: onAddRule,
       });
 
-      if (detectedGeminiModel) {
-        setActiveGeminiModel(detectedGeminiModel);
-      } else if (settings.provider === "gemini" && !getCachedGeminiModel()) {
-        setActiveGeminiModel("");
+      if (settings.provider === "groq") {
+        setActiveGroqModel(detectedModel ?? getCachedGroqModel());
+      } else {
+        setActiveGeminiModel(detectedModel ?? getCachedGeminiModel());
       }
 
       const assistantMsg: ArthaChatMessage = {
@@ -550,8 +559,8 @@ export function ArthaChat({
                     >
                       <Sparkles className="h-2.5 w-2.5" />
                       {hasCloudKey
-                        ? settings.provider === "gemini" && activeGeminiModel
-                          ? `AI · ${activeGeminiModel}`
+                        ? activeDetectedModel
+                          ? `AI · ${activeDetectedModel}`
                           : "AI Connected"
                         : "Quant Engine"}
                     </span>
@@ -668,8 +677,17 @@ export function ArthaChat({
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white sm:text-xs"
                       >
                         <option value="gemini">Google Gemini (Auto Latest Flash)</option>
-                        <option value="groq">Groq Llama 3.3 70B</option>
+                        <option value="groq">Groq (Auto Latest Chat Model)</option>
                       </select>
+                      <p className="mt-1 truncate font-num text-[10px] text-slate-500 dark:text-slate-400">
+                        Active Model:{" "}
+                        <span className="font-semibold text-emerald-700 dark:text-[#00D09C]">
+                          {activeDetectedModel ||
+                            (settings.provider === "groq"
+                              ? "Auto-detects newest Chat"
+                              : "Auto-detects newest Flash")}
+                        </span>
+                      </p>
                     </div>
 
                     <div>
@@ -691,14 +709,6 @@ export function ArthaChat({
                         <option value="English">English</option>
                       </select>
                     </div>
-                    {settings.provider === "gemini" && (
-                      <p className="mt-1 font-num text-[10px] text-slate-500 dark:text-slate-400">
-                        Active Gemini Model:{" "}
-                        <span className="font-semibold text-emerald-700 dark:text-[#00D09C]">
-                          {activeGeminiModel || "Auto-detects newest Flash on send"}
-                        </span>
-                      </p>
-                    )}
                   </div>
 
                   <div>
