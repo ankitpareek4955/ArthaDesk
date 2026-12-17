@@ -1160,13 +1160,42 @@ async function callGroq(
   }
 }
 
+export interface ServerChatStatus {
+  hasServerGeminiKey: boolean;
+  hasServerGroqKey: boolean;
+}
+
+export async function fetchServerChatStatus(): Promise<ServerChatStatus> {
+  if (typeof window === "undefined") {
+    return { hasServerGeminiKey: false, hasServerGroqKey: false };
+  }
+  if (window.location.hostname.endsWith("github.io")) {
+    return { hasServerGeminiKey: false, hasServerGroqKey: false };
+  }
+
+  try {
+    const res = await fetch("/api/chat", { method: "GET" });
+    const contentType = res.headers.get("content-type") || "";
+    if (!res.ok || !contentType.includes("application/json")) {
+      return { hasServerGeminiKey: false, hasServerGroqKey: false };
+    }
+    const data = (await res.json()) as Partial<ServerChatStatus>;
+    return {
+      hasServerGeminiKey: Boolean(data.hasServerGeminiKey),
+      hasServerGroqKey: Boolean(data.hasServerGroqKey),
+    };
+  } catch {
+    return { hasServerGeminiKey: false, hasServerGroqKey: false };
+  }
+}
+
 async function tryVercelChatBackend(params: {
   provider: "gemini" | "groq";
   apiKey: string;
   systemPrompt: string;
   history: ArthaChatMessage[];
   userText: string;
-}): Promise<{ reply: string; modelId: string } | null> {
+}): Promise<{ reply: string; modelId: string; provider: "gemini" | "groq" } | null> {
   if (typeof window === "undefined") return null;
   if (window.location.hostname.endsWith("github.io")) return null;
 
@@ -1198,24 +1227,35 @@ async function tryVercelChatBackend(params: {
     const data = (await res.json()) as {
       reply?: string;
       modelId?: string;
+      provider?: "gemini" | "groq";
       error?: string;
     };
 
     if (!res.ok) {
       // If server has no API key configured and browser has none, let Quant Engine handle it
       if (res.status === 400 && /No API key configured/i.test(data.error || "")) {
+        console.warn("[ArthaChat] /api/chat returned 400 (no key configured):", data.error);
         return null;
       }
-      throw new Error(data.error || `Server /api/chat HTTP ${res.status}`);
+      const msg = data.error || `Server /api/chat HTTP ${res.status}`;
+      console.warn(`[ArthaChat] /api/chat error (HTTP ${res.status}):`, msg);
+      throw new Error(msg);
     }
 
     if (data.reply && data.modelId) {
-      return { reply: data.reply, modelId: data.modelId };
+      return {
+        reply: data.reply,
+        modelId: data.modelId,
+        provider: data.provider === "groq" || data.provider === "gemini"
+          ? data.provider
+          : params.provider,
+      };
     }
     return null;
   } catch (err) {
     // Only ignore network/JSON parse errors when running static local dev without /api backend
     if (err instanceof TypeError || (err instanceof DOMException && err.name === "AbortError")) {
+      console.warn("[ArthaChat] /api/chat unreachable in static mode:", err.message);
       return null;
     }
     throw err;
@@ -1236,6 +1276,7 @@ export async function runArthaChatTurn(params: {
   reply: string;
   engineUsed: string;
   detectedModel?: string;
+  usedProvider?: "gemini" | "groq";
 }> {
   const {
     userText,
@@ -1295,12 +1336,13 @@ export async function runArthaChatTurn(params: {
       userText,
     });
     if (serverResult) {
-      if (settings.provider === "groq") {
+      if (serverResult.provider === "groq") {
         writeLocalModelCache(GROQ_MODEL_CACHE_KEY, serverResult.modelId);
         return {
           reply: serverResult.reply,
           engineUsed: `Groq · ${serverResult.modelId}`,
           detectedModel: serverResult.modelId,
+          usedProvider: "groq",
         };
       }
       writeLocalModelCache(GEMINI_MODEL_CACHE_KEY, serverResult.modelId);
@@ -1308,6 +1350,7 @@ export async function runArthaChatTurn(params: {
         reply: serverResult.reply,
         engineUsed: `Gemini · ${serverResult.modelId}`,
         detectedModel: serverResult.modelId,
+        usedProvider: "gemini",
       };
     }
 
@@ -1329,6 +1372,7 @@ export async function runArthaChatTurn(params: {
         reply,
         engineUsed: `Groq · ${modelId}`,
         detectedModel: modelId,
+        usedProvider: "groq",
       };
     }
     const { reply, modelId } = await callGemini(
@@ -1341,9 +1385,11 @@ export async function runArthaChatTurn(params: {
       reply,
       engineUsed: `Gemini · ${modelId}`,
       detectedModel: modelId,
+      usedProvider: "gemini",
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "Cloud LLM request failed";
+    console.warn("[ArthaChat] Falling back to Offline Quant Engine:", errMsg);
     const fallback = generateOfflineQuantReply(userText, ctx, strategies, settings);
     return {
       engineUsed: "Quant Engine",

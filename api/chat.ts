@@ -305,12 +305,19 @@ async function callGroqWithDiscovery(params: {
   throw lastErr instanceof Error ? lastErr : new Error("Groq call failed.");
 }
 
+function cleanEnvKey(raw?: string): string {
+  return (raw || "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+}
+
 export async function GET() {
   return Response.json({
     ok: true,
     service: "arthadesk-chat-api",
-    hasServerGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
-    hasServerGroqKey: Boolean(process.env.GROQ_API_KEY?.trim()),
+    hasServerGeminiKey: Boolean(cleanEnvKey(process.env.GEMINI_API_KEY)),
+    hasServerGroqKey: Boolean(cleanEnvKey(process.env.GROQ_API_KEY)),
   });
 }
 
@@ -320,7 +327,7 @@ export async function POST(request: Request) {
 
   try {
     const body = (await request.json()) as ChatRequestBody;
-    const provider = body.provider === "groq" ? "groq" : "gemini";
+    const requestedProvider = body.provider === "groq" ? "groq" : "gemini";
     const systemPrompt = (body.systemPrompt || "").trim();
     const userText = (body.userText || "").trim();
     const history = Array.isArray(body.history) ? body.history : [];
@@ -332,12 +339,32 @@ export async function POST(request: Request) {
       );
     }
 
-    const clientKey = (body.apiKey || "").trim();
-    const serverKey =
-      provider === "groq"
-        ? (process.env.GROQ_API_KEY || "").trim()
-        : (process.env.GEMINI_API_KEY || "").trim();
-    const resolvedKey = clientKey || serverKey;
+    const clientKey = cleanEnvKey(body.apiKey);
+    const serverGeminiKey = cleanEnvKey(process.env.GEMINI_API_KEY);
+    const serverGroqKey = cleanEnvKey(process.env.GROQ_API_KEY);
+
+    let effectiveProvider: "gemini" | "groq" = requestedProvider;
+    let resolvedKey = clientKey;
+
+    if (!resolvedKey) {
+      if (requestedProvider === "groq") {
+        if (serverGroqKey) {
+          effectiveProvider = "groq";
+          resolvedKey = serverGroqKey;
+        } else if (serverGeminiKey) {
+          effectiveProvider = "gemini";
+          resolvedKey = serverGeminiKey;
+        }
+      } else {
+        if (serverGeminiKey) {
+          effectiveProvider = "gemini";
+          resolvedKey = serverGeminiKey;
+        } else if (serverGroqKey) {
+          effectiveProvider = "groq";
+          resolvedKey = serverGroqKey;
+        }
+      }
+    }
 
     if (!resolvedKey) {
       return Response.json(
@@ -347,7 +374,7 @@ export async function POST(request: Request) {
     }
 
     const result =
-      provider === "groq"
+      effectiveProvider === "groq"
         ? await callGroqWithDiscovery({
             apiKey: resolvedKey,
             systemPrompt,
@@ -363,7 +390,10 @@ export async function POST(request: Request) {
             signal: controller.signal,
           });
 
-    return Response.json(result);
+    return Response.json({
+      ...result,
+      provider: effectiveProvider,
+    });
   } catch (err) {
     console.error("ArthaChat /api/chat error:", err);
     const status = err instanceof UpstreamHttpError ? err.status : 500;

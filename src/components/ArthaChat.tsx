@@ -41,11 +41,13 @@ import {
   clearCachedGeminiModel,
   clearCachedGroqModel,
   compileLiveDeskContext,
+  fetchServerChatStatus,
   getCachedGeminiModel,
   getCachedGroqModel,
   getEffectiveApiKey,
   matchStrategyLedgerStats,
   runArthaChatTurn,
+  type ServerChatStatus,
 } from "../utils/arthaChatEngine";
 import { formatINR } from "../utils/formatters";
 
@@ -229,6 +231,10 @@ export function ArthaChat({
   const [activeGroqModel, setActiveGroqModel] = useState<string>(() =>
     getCachedGroqModel(),
   );
+  const [serverKeys, setServerKeys] = useState<ServerChatStatus>({
+    hasServerGeminiKey: false,
+    hasServerGroqKey: false,
+  });
 
   // Chat state
   const [messages, setMessages] = useState<ArthaChatMessage[]>([
@@ -297,10 +303,36 @@ export function ArthaChat({
     }
   };
 
-  const hasCloudKey = Boolean(getEffectiveApiKey(settings));
+  const hasCloudKey =
+    Boolean(getEffectiveApiKey(settings)) ||
+    serverKeys.hasServerGeminiKey ||
+    serverKeys.hasServerGroqKey;
   const activeDetectedModel =
     settings.provider === "groq" ? activeGroqModel : activeGeminiModel;
   const deskContextLabel = isDemoMode || workspaceMode === "DEMO" ? "Demo Desk" : "Live Desk";
+
+  useEffect(() => {
+    let active = true;
+    fetchServerChatStatus().then((status) => {
+      if (!active) return;
+      setServerKeys(status);
+
+      // On fresh browser/device with no saved provider preference, auto-select
+      // whichever provider has an active server key configured on Vercel.
+      let hasSavedPrefs = false;
+      try {
+        hasSavedPrefs = Boolean(localStorage.getItem(SETTINGS_STORAGE_KEY));
+      } catch {
+        hasSavedPrefs = false;
+      }
+      if (!hasSavedPrefs && status.hasServerGroqKey && !status.hasServerGeminiKey) {
+        setSettings((prev) => ({ ...prev, provider: "groq" }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const liveDeskContext = useMemo(
     () =>
@@ -341,17 +373,19 @@ export function ArthaChat({
     setSending(true);
 
     try {
-      const { reply, engineUsed, detectedModel } = await runArthaChatTurn({
-        userText: raw,
-        history: nextHistory,
-        ctx: liveDeskContext,
-        strategies,
-        settings,
-        onSaveStrategyCommand: onAddStrategy,
-        onAddRuleCommand: onAddRule,
-      });
+      const { reply, engineUsed, detectedModel, usedProvider } =
+        await runArthaChatTurn({
+          userText: raw,
+          history: nextHistory,
+          ctx: liveDeskContext,
+          strategies,
+          settings,
+          onSaveStrategyCommand: onAddStrategy,
+          onAddRuleCommand: onAddRule,
+        });
 
-      if (settings.provider === "groq") {
+      const activeProv = usedProvider ?? settings.provider;
+      if (activeProv === "groq") {
         setActiveGroqModel(detectedModel ?? getCachedGroqModel());
       } else {
         setActiveGeminiModel(detectedModel ?? getCachedGeminiModel());
