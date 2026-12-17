@@ -1,0 +1,874 @@
+import { parseBulkStrategiesText } from "../data/arthaChatPlaybook";
+import {
+  BROKER_ORDER,
+  type ArthaChatMessage,
+  type ArthaChatSettings,
+  type BotStrategy,
+  type BrokerAccount,
+  type BrokerName,
+  type EnrichedLedgerEntry,
+  type MarketRegime,
+  type NewBotStrategyInput,
+} from "../types/trading";
+import { formatINR, formatPct } from "./formatters";
+import {
+  buildExpiryVsNormalPerformance,
+  buildMistakeCostBreakdown,
+  buildStrategyPerformance,
+  computeBrokerStats,
+} from "./ledgerAnalytics";
+import { getMondayOfDateISO, getWeekEndISO } from "./timeframeBoards";
+
+export interface MatchedStrategyStats {
+  tradeCount: number;
+  winCount: number;
+  lossCount: number;
+  winRatePct: number;
+  netPnl: number;
+  totalMargin: number;
+}
+
+export interface PeriodMetricSnapshot {
+  label: string;
+  tradeCount: number;
+  winTrades: number;
+  lossTrades: number;
+  winRatePct: number;
+  grossPnl: number;
+  brokerage: number;
+  govtTaxes: number;
+  totalCharges: number;
+  netAfterTax: number;
+  marginUsed: number;
+  roiOnMarginPct: number;
+  avgWin: number;
+  avgLoss: number;
+}
+
+export interface RuleViolationReport {
+  hasViolations: boolean;
+  todayBreaches: string[];
+  consecutiveLossesToday: number;
+  recentMistakes: { tag: string; count: number; netPnl: number }[];
+  noSlTrades: number;
+  revengeTrades: number;
+  overtradingDays: { date: string; count: number; netPnl: number }[];
+}
+
+export interface CompiledDeskContext {
+  todayIST: string;
+  overall: PeriodMetricSnapshot;
+  monthly: PeriodMetricSnapshot;
+  weekly: PeriodMetricSnapshot;
+  today: PeriodMetricSnapshot;
+  brokers: {
+    name: BrokerName;
+    balance: number;
+    grossPnl: number;
+    totalCharges: number;
+    netPnl: number;
+    tradeCount: number;
+    winRatePct: number;
+  }[];
+  strategyPerformance: ReturnType<typeof buildStrategyPerformance>;
+  mistakeCosts: ReturnType<typeof buildMistakeCostBreakdown>;
+  expiryComparison: ReturnType<typeof buildExpiryVsNormalPerformance>;
+  audit: RuleViolationReport;
+  recentTrades: EnrichedLedgerEntry[];
+  contextPromptText: string;
+}
+
+export function getEffectiveApiKey(settings: ArthaChatSettings): string {
+  const manual = settings.apiKey.trim();
+  if (manual) return manual;
+  if (settings.provider === "gemini") {
+    const envKey = (
+      import.meta.env.VITE_GEMINI_API_KEY as string | undefined
+    )?.trim();
+    return envKey || "";
+  }
+  return "";
+}
+
+export function matchStrategyLedgerStats(
+  strategyName: string,
+  enrichedEntries: EnrichedLedgerEntry[],
+): MatchedStrategyStats {
+  const target = strategyName.trim().toLowerCase();
+  const matched = enrichedEntries.filter((e) => {
+    if (e.entry_type !== "TRADE" || !e.strategy) return false;
+    const entryStrat = e.strategy.trim().toLowerCase();
+    if (!entryStrat) return false;
+    if (entryStrat === target) return true;
+    if (entryStrat.length >= 5 && target.includes(entryStrat)) return true;
+    if (target.length >= 5 && entryStrat.includes(target)) return true;
+    return false;
+  });
+
+  let winCount = 0;
+  let lossCount = 0;
+  let netPnl = 0;
+  let totalMargin = 0;
+
+  for (const t of matched) {
+    netPnl += t.net_amount;
+    totalMargin += t.margin_used ?? 0;
+    if (t.net_amount > 0) winCount += 1;
+    else if (t.net_amount < 0) lossCount += 1;
+  }
+
+  const tradeCount = matched.length;
+  return {
+    tradeCount,
+    winCount,
+    lossCount,
+    winRatePct: tradeCount > 0 ? (winCount / tradeCount) * 100 : 0,
+    netPnl: Number(netPnl.toFixed(2)),
+    totalMargin: Number(totalMargin.toFixed(2)),
+  };
+}
+
+function summarizeTradeSlice(
+  label: string,
+  trades: EnrichedLedgerEntry[],
+): PeriodMetricSnapshot {
+  let grossPnl = 0;
+  let brokerage = 0;
+  let totalCharges = 0;
+  let netAfterTax = 0;
+  let marginUsed = 0;
+  let winTrades = 0;
+  let lossTrades = 0;
+  let winSum = 0;
+  let lossAbsSum = 0;
+
+  for (const t of trades) {
+    const chg = Math.max(0, t.charges ?? 0);
+    const brok =
+      t.tax_breakdown && typeof t.tax_breakdown.brokerage === "number"
+        ? t.tax_breakdown.brokerage
+        : chg >= 40
+          ? 40
+          : chg;
+
+    grossPnl += t.gross_amount;
+    brokerage += brok;
+    totalCharges += chg;
+    netAfterTax += t.net_amount;
+    marginUsed += t.margin_used ?? 0;
+
+    if (t.net_amount > 0) {
+      winTrades += 1;
+      winSum += t.net_amount;
+    } else if (t.net_amount < 0) {
+      lossTrades += 1;
+      lossAbsSum += Math.abs(t.net_amount);
+    }
+  }
+
+  const tradeCount = trades.length;
+  const govtTaxes = Math.max(0, totalCharges - brokerage);
+  return {
+    label,
+    tradeCount,
+    winTrades,
+    lossTrades,
+    winRatePct: tradeCount > 0 ? (winTrades / tradeCount) * 100 : 0,
+    grossPnl: Number(grossPnl.toFixed(2)),
+    brokerage: Number(brokerage.toFixed(2)),
+    govtTaxes: Number(govtTaxes.toFixed(2)),
+    totalCharges: Number(totalCharges.toFixed(2)),
+    netAfterTax: Number(netAfterTax.toFixed(2)),
+    marginUsed: Number(marginUsed.toFixed(2)),
+    roiOnMarginPct: marginUsed > 0 ? (netAfterTax / marginUsed) * 100 : 0,
+    avgWin: winTrades > 0 ? winSum / winTrades : 0,
+    avgLoss: lossTrades > 0 ? lossAbsSum / lossTrades : 0,
+  };
+}
+
+export function compileLiveDeskContext(params: {
+  enrichedEntries: EnrichedLedgerEntry[];
+  brokers: BrokerAccount[];
+  strategies: BotStrategy[];
+  rules: string[];
+  settings: ArthaChatSettings;
+  todayIST: string;
+}): CompiledDeskContext {
+  const { enrichedEntries, brokers, strategies, rules, settings, todayIST } =
+    params;
+
+  const allTrades = enrichedEntries.filter((e) => e.entry_type === "TRADE");
+  const monthPrefix = todayIST.slice(0, 7);
+  const weekStart = getMondayOfDateISO(todayIST);
+  const weekEnd = getWeekEndISO(weekStart);
+
+  const overall = summarizeTradeSlice("Overall", allTrades);
+  const monthly = summarizeTradeSlice(
+    "This Month",
+    allTrades.filter((t) => t.entry_date.startsWith(monthPrefix)),
+  );
+  const weekly = summarizeTradeSlice(
+    "This Week",
+    allTrades.filter(
+      (t) => t.entry_date >= weekStart && t.entry_date <= weekEnd,
+    ),
+  );
+  const todayTrades = allTrades.filter((t) => t.entry_date === todayIST);
+  const today = summarizeTradeSlice("Today", todayTrades);
+
+  const rawBrokerStats = computeBrokerStats(brokers, enrichedEntries);
+  const brokerSummary = BROKER_ORDER.map((bName) => {
+    const found = rawBrokerStats.find((s) => s.broker.broker_name === bName);
+    return {
+      name: bName,
+      balance: found?.currentBalance ?? 0,
+      grossPnl: found?.grossPnl ?? 0,
+      totalCharges: found?.totalCharges ?? 0,
+      netPnl: found?.netPnl ?? 0,
+      tradeCount: found?.tradeCount ?? 0,
+      winRatePct: found?.winRatePct ?? 0,
+    };
+  });
+
+  const strategyPerformance = buildStrategyPerformance(enrichedEntries, "ALL");
+  const mistakeCosts = buildMistakeCostBreakdown(enrichedEntries, "ALL");
+  const expiryComparison = buildExpiryVsNormalPerformance(
+    enrichedEntries,
+    "ALL",
+  );
+
+  // Rule Violation Audit
+  const todayBreaches: string[] = [];
+  if (
+    settings.maxDailyLoss > 0 &&
+    today.netAfterTax < 0 &&
+    Math.abs(today.netAfterTax) > settings.maxDailyLoss
+  ) {
+    todayBreaches.push(
+      `Today's net loss (${formatINR(today.netAfterTax)}) breached Daily Max Loss (${formatINR(settings.maxDailyLoss)}).`,
+    );
+  }
+  if (
+    settings.maxTradesPerDay > 0 &&
+    today.tradeCount > settings.maxTradesPerDay
+  ) {
+    todayBreaches.push(
+      `Logged ${today.tradeCount} trades today (Max Trades/Day limit: ${settings.maxTradesPerDay}).`,
+    );
+  }
+
+  let consecutiveLossesToday = 0;
+  for (let i = todayTrades.length - 1; i >= 0; i--) {
+    if (todayTrades[i].net_amount < 0) consecutiveLossesToday += 1;
+    else break;
+  }
+  if (consecutiveLossesToday >= 2) {
+    todayBreaches.push(
+      `Two-Strike Rule alert: ${consecutiveLossesToday} consecutive losing trades at the end of today's session.`,
+    );
+  }
+
+  const dayMap = new Map<string, { count: number; netPnl: number }>();
+  let noSlTrades = 0;
+  let revengeTrades = 0;
+
+  for (const t of allTrades) {
+    const prev = dayMap.get(t.entry_date) ?? { count: 0, netPnl: 0 };
+    prev.count += 1;
+    prev.netPnl += t.net_amount;
+    dayMap.set(t.entry_date, prev);
+
+    const tag = (t.mistake_tag ?? "").toLowerCase();
+    if (tag.includes("no stop")) noSlTrades += 1;
+    if (tag.includes("revenge")) revengeTrades += 1;
+  }
+
+  const overtradingDays = Array.from(dayMap.entries())
+    .filter(([, v]) => settings.maxTradesPerDay > 0 && v.count > settings.maxTradesPerDay)
+    .map(([date, v]) => ({ date, count: v.count, netPnl: v.netPnl }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const recentMistakes = mistakeCosts
+    .filter((m) => m.mistakeTag !== "Followed Plan" && m.mistakeTag !== "Untagged")
+    .map((m) => ({
+      tag: m.mistakeTag,
+      count: m.trades,
+      netPnl: m.netPnl,
+    }));
+
+  const audit: RuleViolationReport = {
+    hasViolations:
+      todayBreaches.length > 0 ||
+      noSlTrades > 0 ||
+      revengeTrades > 0 ||
+      overtradingDays.length > 0 ||
+      recentMistakes.some((m) => m.netPnl < 0),
+    todayBreaches,
+    consecutiveLossesToday,
+    recentMistakes,
+    noSlTrades,
+    revengeTrades,
+    overtradingDays,
+  };
+
+  const recentTrades = allTrades.slice(-12).reverse();
+
+  const activeVaultLines = strategies
+    .filter((s) => s.is_active)
+    .map(
+      (s) =>
+        `- ${s.name} | ${s.category} | Regime: ${s.market_regime} | ${s.instruments.join(",")} | ${s.timeframe} | Entry: ${s.entry_rules} | SL: ${s.sl_target_rules} | Avoid: ${s.avoid_conditions}`,
+    )
+    .join("\n");
+
+  const contextPromptText = [
+    `LIVE DESK METRICS (Today IST: ${todayIST}):`,
+    `- Today: ${today.tradeCount} trades, Gross ${formatINR(today.grossPnl, { showSign: true })}, Brokerage+Tax ${formatINR(today.totalCharges)}, Net After Tax ${formatINR(today.netAfterTax, { showSign: true })}, Win Rate ${today.winRatePct.toFixed(1)}%`,
+    `- This Week (${weekStart}..${weekEnd}): ${weekly.tradeCount} trades, Net ${formatINR(weekly.netAfterTax, { showSign: true })}, Taxes/Fees ${formatINR(weekly.totalCharges)}, Win Rate ${weekly.winRatePct.toFixed(1)}%`,
+    `- This Month (${monthPrefix}): ${monthly.tradeCount} trades, Net ${formatINR(monthly.netAfterTax, { showSign: true })}, Taxes/Fees ${formatINR(monthly.totalCharges)}, Win Rate ${monthly.winRatePct.toFixed(1)}%`,
+    `- Overall All-Time: ${overall.tradeCount} trades, Gross ${formatINR(overall.grossPnl, { showSign: true })}, Brokerage ${formatINR(overall.brokerage)}, Govt Taxes ${formatINR(overall.govtTaxes)}, Net Won After Tax ${formatINR(overall.netAfterTax, { showSign: true })}, Margin Deployed ${formatINR(overall.marginUsed)}, ROM ${formatPct(overall.roiOnMarginPct)}, Win Rate ${overall.winRatePct.toFixed(1)}%, Avg Win ${formatINR(overall.avgWin)}, Avg Loss ${formatINR(overall.avgLoss)}`,
+    `BROKERS: ${brokerSummary.map((b) => `${b.name}: Bal ${formatINR(b.balance)}, Net ${formatINR(b.netPnl, { showSign: true })}, Charges ${formatINR(b.totalCharges)}, ${b.tradeCount}T (${b.winRatePct.toFixed(0)}%W)`).join(" | ")}`,
+    `STRATEGY PERFORMANCE: ${strategyPerformance.slice(0, 8).map((s) => `${s.strategy}: ${s.trades}T, ${s.winRatePct.toFixed(0)}%W, Net ${formatINR(s.netWonAfterTax, { showSign: true })}, ROI ${formatPct(s.roiPct)}`).join(" | ") || "None logged yet"}`,
+    `EXPIRY VS NORMAL: ${expiryComparison.map((e) => `${e.label}: ${e.trades}T, ${e.winRatePct.toFixed(0)}%W, Net ${formatINR(e.netWonAfterTaxes, { showSign: true })}`).join(" | ")}`,
+    `MISTAKE COSTS: ${mistakeCosts.map((m) => `${m.mistakeTag}: ${m.trades}T, ${formatINR(m.netPnl, { showSign: true })}`).join(" | ") || "None"}`,
+    `RISK LIMITS: Daily Max Loss = ${formatINR(settings.maxDailyLoss)}, Max Trades/Day = ${settings.maxTradesPerDay}`,
+    `TODAY BREACHES: ${audit.todayBreaches.join(" | ") || "None"}`,
+    `RECENT TRADES:\n${recentTrades.map((t) => `  ${t.entry_date} | ${t.broker_name} | ${t.segment ?? "F&O"} | Strat: ${t.strategy ?? "-"} | Mistake: ${t.mistake_tag ?? "-"} | Margin: ${formatINR(t.margin_used)} | Gross: ${formatINR(t.gross_amount, { showSign: true })} | Chg: ${formatINR(t.charges)} | Net: ${formatINR(t.net_amount, { showSign: true })} | ${t.notes ?? ""}`).join("\n") || "  No trades yet."}`,
+    `ACTIVE STRATEGY VAULT:\n${activeVaultLines || "No active strategies"}`,
+    `DISCIPLINE RULES:\n${rules.map((r, i) => `  ${i + 1}. ${r}`).join("\n")}`,
+  ].join("\n\n");
+
+  return {
+    todayIST,
+    overall,
+    monthly,
+    weekly,
+    today,
+    brokers: brokerSummary,
+    strategyPerformance,
+    mistakeCosts,
+    expiryComparison,
+    audit,
+    recentTrades,
+    contextPromptText,
+  };
+}
+
+export type ChatSaveCommand =
+  | { type: "STRATEGY"; strategy: NewBotStrategyInput }
+  | { type: "RULE"; ruleText: string };
+
+export function tryParseChatSaveCommand(message: string): ChatSaveCommand | null {
+  const trimmed = message.trim();
+  const stratMatch = trimmed.match(/^save\s+strategy\s*:\s*([\s\S]+)$/i);
+  if (stratMatch) {
+    const body = stratMatch[1].trim();
+    if (!body) return null;
+
+    if (/Regime\s*:|Entry\s*:|SL\s*:|Timeframe\s*:/i.test(body)) {
+      const bulk = parseBulkStrategiesText(body);
+      if (bulk.length > 0) {
+        return { type: "STRATEGY", strategy: bulk[0] };
+      }
+    }
+
+    const parts = body.split(/\s*[—–|-]\s*/);
+    const name = (parts[0] || body).trim().slice(0, 80);
+    const rulesText =
+      parts.slice(1).join(" - ").trim() ||
+      "Wait for candle close confirmation with VWAP alignment.";
+    const lower = body.toLowerCase();
+    let market_regime: MarketRegime = "Trending";
+    if (lower.includes("sideway") || lower.includes("range")) market_regime = "Sideways";
+    else if (lower.includes("expir")) market_regime = "Expiry Day";
+    else if (lower.includes("volatil") || lower.includes("scalp")) market_regime = "Volatile";
+
+    const instruments: string[] = [];
+    if (lower.includes("nifty") && !lower.includes("banknifty")) instruments.push("NIFTY");
+    if (lower.includes("banknifty")) instruments.push("BANKNIFTY");
+    if (lower.includes("sensex")) instruments.push("SENSEX");
+    if (instruments.length === 0) instruments.push("NIFTY", "SENSEX");
+
+    return {
+      type: "STRATEGY",
+      strategy: {
+        name,
+        category: lower.includes("sell") || lower.includes("straddle") || lower.includes("strangle")
+          ? "Option Selling"
+          : lower.includes("scalp")
+            ? "Scalping"
+            : "Option Buying",
+        market_regime,
+        instruments,
+        timeframe: lower.includes("15m") ? "15m" : lower.includes("3m") ? "3m" : "5m",
+        entry_rules: rulesText,
+        sl_target_rules: "System SL 15-20% premium or structure swing; trail 1:2 RR.",
+        avoid_conditions: "Avoid counter-trend choppy consolidation windows.",
+        is_active: true,
+      },
+    };
+  }
+
+  const ruleMatch = trimmed.match(/^add\s+rule\s*:\s*([\s\S]+)$/i);
+  if (ruleMatch) {
+    const ruleText = ruleMatch[1].trim();
+    if (!ruleText) return null;
+    return { type: "RULE", ruleText };
+  }
+
+  return null;
+}
+
+export function generateOfflineQuantReply(
+  query: string,
+  ctx: CompiledDeskContext,
+  strategies: BotStrategy[],
+  settings: ArthaChatSettings,
+): string {
+  const q = query.toLowerCase();
+  const isHi = settings.language === "Hinglish";
+
+  // 1. Audit trades vs rules
+  if (
+    q.includes("audit") ||
+    q.includes("rule") ||
+    q.includes("violation") ||
+    q.includes("mistake") ||
+    q.includes("discipline")
+  ) {
+    const lines: string[] = [];
+    lines.push(
+      isHi
+        ? `**Rule Audit Report (${ctx.todayIST})**`
+        : `**Rule Violation & Discipline Audit (${ctx.todayIST})**`,
+    );
+
+    if (ctx.overall.tradeCount === 0) {
+      lines.push(
+        isHi
+          ? "Abhi aapke desk me 0 trades logged hain. Pehle kuch trades log ya Sync karein, phir main rule-by-rule audit dunga."
+          : "No trades are logged on this desk yet. Log or sync trades first to run a complete rule audit.",
+      );
+      lines.push(
+        `• Active Limits: Daily Max Loss ${formatINR(settings.maxDailyLoss)} | Max Trades/Day ${settings.maxTradesPerDay}`,
+      );
+      return lines.join("\n");
+    }
+
+    if (ctx.audit.todayBreaches.length > 0) {
+      lines.push(
+        isHi
+          ? "⚠️ **Aaj Ke Rule Breaches:**"
+          : "⚠️ **Active Today Breaches:**",
+      );
+      for (const b of ctx.audit.todayBreaches) lines.push(`• ${b}`);
+    } else {
+      lines.push(
+        isHi
+          ? `✅ **Today Status Clean:** Daily loss cap (${formatINR(settings.maxDailyLoss)}) aur max trades (${settings.maxTradesPerDay}) safe zone me hain (${ctx.today.tradeCount} trades today, Net ${formatINR(ctx.today.netAfterTax, { showSign: true })}).`
+          : `✅ **Today Status Clean:** Within daily loss limit (${formatINR(settings.maxDailyLoss)}) and max ${settings.maxTradesPerDay} trades/day (${ctx.today.tradeCount} trades today, Net ${formatINR(ctx.today.netAfterTax, { showSign: true })}).`,
+      );
+    }
+
+    if (ctx.audit.overtradingDays.length > 0) {
+      const topOver = ctx.audit.overtradingDays.slice(0, 3);
+      lines.push(
+        isHi
+          ? `⚠️ **Overtrading Days (>${settings.maxTradesPerDay} trades):** ${topOver.map((d) => `${d.date} (${d.count}T, ${formatINR(d.netPnl, { showSign: true })})`).join(", ")}`
+          : `⚠️ **Overtrading Days (>${settings.maxTradesPerDay} trades):** ${topOver.map((d) => `${d.date} (${d.count}T, ${formatINR(d.netPnl, { showSign: true })})`).join(", ")}`,
+      );
+    }
+
+    if (ctx.audit.recentMistakes.length > 0) {
+      lines.push(
+        isHi
+          ? "**Sabse Mehengi Execution Mistakes (Cost of Mistakes):**"
+          : "**Biggest Execution Leaks:**",
+      );
+      for (const m of ctx.audit.recentMistakes.slice(0, 4)) {
+        lines.push(
+          `• **${m.tag}**: ${m.count} trade(s) → ${formatINR(m.netPnl, { showSign: true })} net`,
+        );
+      }
+    } else {
+      lines.push(
+        isHi
+          ? "✅ Koi negative Mistake Tag (`FOMO`, `Revenge Trade`, `No Stop-Loss`) recorded nahi hai."
+          : "✅ Zero negative Mistake Tags (`FOMO`, `Revenge Trade`, `No Stop-Loss`) recorded.",
+      );
+    }
+
+    const normal = ctx.expiryComparison.find((e) => !e.isExpiry);
+    const expiry = ctx.expiryComparison.find((e) => e.isExpiry);
+    if (expiry && expiry.trades > 0) {
+      lines.push(
+        `• **Expiry Day vs Normal:** Expiry ${expiry.trades}T (${expiry.winRatePct.toFixed(0)}%W, ${formatINR(expiry.netWonAfterTaxes, { showSign: true })}) vs Normal ${normal?.trades ?? 0}T (${(normal?.winRatePct ?? 0).toFixed(0)}%W, ${formatINR(normal?.netWonAfterTaxes ?? 0, { showSign: true })}).`,
+      );
+    }
+
+    return lines.join("\n");
+  }
+
+  // 2. Broker comparison
+  if (
+    q.includes("groww") ||
+    q.includes("upstox") ||
+    q.includes("angel") ||
+    q.includes("zerodha") ||
+    q.includes("broker") ||
+    q.includes("tax") ||
+    q.includes("charge")
+  ) {
+    const activeBrokers = ctx.brokers.filter(
+      (b) => b.tradeCount > 0 || b.balance !== 0,
+    );
+    const list = activeBrokers.length > 0 ? activeBrokers : ctx.brokers;
+    const header = isHi
+      ? "**Broker-Wise P&L, Charges & Balance Comparison:**"
+      : "**Broker-Wise P&L, Charges & Balance Comparison:**";
+    const rows = list.map(
+      (b) =>
+        `• **${b.name}**: Balance ${formatINR(b.balance)} | Net After Tax ${formatINR(b.netPnl, { showSign: true })} | Brokerage+Taxes ${formatINR(b.totalCharges)} | ${b.tradeCount}T (${b.winRatePct.toFixed(0)}% Win)`,
+    );
+    const taxTip = isHi
+      ? `\n📊 **Overall Taxes Breakdown:** Gross ${formatINR(ctx.overall.grossPnl, { showSign: true })} − Brokerage ${formatINR(ctx.overall.brokerage)} − Govt Taxes ${formatINR(ctx.overall.govtTaxes)} = **${formatINR(ctx.overall.netAfterTax, { showSign: true })} Net Won After Tax**.`
+      : `\n📊 **Overall Charges Breakdown:** Gross ${formatINR(ctx.overall.grossPnl, { showSign: true })} − Brokerage ${formatINR(ctx.overall.brokerage)} − Govt Taxes ${formatINR(ctx.overall.govtTaxes)} = **${formatINR(ctx.overall.netAfterTax, { showSign: true })} Net Won After Tax**.`;
+    return [header, ...rows, taxTip].join("\n");
+  }
+
+  // 3. Most profitable strategy
+  if (
+    q.includes("most profitable") ||
+    q.includes("strategy performance") ||
+    q.includes("which strategy") ||
+    q.includes("best strategy") ||
+    q.includes("konsi strategy")
+  ) {
+    if (ctx.strategyPerformance.length === 0) {
+      return isHi
+        ? "Abhi aapke trades par koi `strategy` tag logged nahi hai. `+ Log Trade` ya `Sync Brokers` me apne Vault ke strategies tag karein, tab main exact ROI % & Win Rate rank nikal paunga!"
+        : "No trades have a `strategy` tag logged yet. Tag trades using your Vault strategies to see exact Net P&L and ROI % rankings.";
+    }
+    const sorted = [...ctx.strategyPerformance].sort(
+      (a, b) => b.netWonAfterTax - a.netWonAfterTax,
+    );
+    const top = sorted[0];
+    const bottom = sorted[sorted.length - 1];
+    const lines = [
+      isHi
+        ? `🏆 **Sabse Profitable Strategy:** **${top.strategy}** (${formatINR(top.netWonAfterTax, { showSign: true })} after tax, ${top.winRatePct.toFixed(0)}% Win Rate across ${top.trades} trades, ROI ${formatPct(top.roiPct)})`
+        : `🏆 **Top Performing Strategy:** **${top.strategy}** (${formatINR(top.netWonAfterTax, { showSign: true })} after tax, ${top.winRatePct.toFixed(0)}% Win Rate across ${top.trades} trades, ROI ${formatPct(top.roiPct)})`,
+      "",
+      "**All Logged Strategies (Ranked):**",
+      ...sorted.slice(0, 6).map(
+        (s) =>
+          `• **${s.strategy}**: ${formatINR(s.netWonAfterTax, { showSign: true })} | ${s.trades}T (${s.winRatePct.toFixed(0)}%W) | Margin ${formatINR(s.totalMarginUsed)}`,
+      ),
+    ];
+    if (sorted.length > 1 && bottom.netWonAfterTax < 0) {
+      lines.push(
+        isHi
+          ? `\n⚠️ **Leak Alert:** **${bottom.strategy}** ne abhi tak ${formatINR(bottom.netWonAfterTax, { showSign: true })} loss diya hai — iske setups ko pause/review karein.`
+          : `\n⚠️ **Weakest Setup:** **${bottom.strategy}** is at ${formatINR(bottom.netWonAfterTax, { showSign: true })} — consider pausing or tightening its rules in Strategy Vault.`,
+      );
+    }
+    return lines.join("\n");
+  }
+
+  // 4. Market Regime Setup Recommendations
+  if (
+    q.includes("sideways") ||
+    q.includes("trending") ||
+    q.includes("volatile") ||
+    q.includes("expiry") ||
+    q.includes("setup") ||
+    q.includes("recommend")
+  ) {
+    let targetRegime: MarketRegime = "Trending";
+    if (q.includes("sideways") || q.includes("range") || q.includes("chop")) {
+      targetRegime = "Sideways";
+    } else if (q.includes("expiry") || q.includes("thursday") || q.includes("tuesday")) {
+      targetRegime = "Expiry Day";
+    } else if (q.includes("volatile") || q.includes("gamma") || q.includes("spike")) {
+      targetRegime = "Volatile";
+    }
+
+    const activeMatches = strategies.filter(
+      (s) => s.is_active && s.market_regime === targetRegime,
+    );
+    const header = isHi
+      ? `**${targetRegime} Market ke liye aapke Strategy Vault ke Active Setups (${activeMatches.length}):**`
+      : `**Active Vault Setups for ${targetRegime} Market (${activeMatches.length}):**`;
+
+    if (activeMatches.length === 0) {
+      return isHi
+        ? `Aapke Strategy Vault me **${targetRegime}** ke liye koi active setup nahi mila. ` +
+            "`Strategy Vault` tab se pause kiye hue setups enable karein ya `Bulk Import` karein."
+        : `No active strategies found for **${targetRegime}** in your vault. Enable one in the \`Strategy Vault\` tab.`;
+    }
+
+    const rows = activeMatches.slice(0, 5).map((s) => {
+      const perf = matchStrategyLedgerStats(s.name, ctx.recentTrades);
+      const perfText =
+        perf.tradeCount > 0
+          ? ` | Vault Stats: ${perf.tradeCount}T (${perf.winRatePct.toFixed(0)}%W, ${formatINR(perf.netPnl, { showSign: true })})`
+          : "";
+      return `• **${s.name}** (${s.category} · ${s.instruments.join("/")} · ${s.timeframe}${perfText})\n  - *Entry:* ${s.entry_rules}\n  - *SL/Target:* ${s.sl_target_rules}\n  - *Avoid:* ${s.avoid_conditions}`;
+    });
+
+    return [header, ...rows].join("\n");
+  }
+
+  // 5. Safe Lot Size & Risk Calculator
+  if (
+    q.includes("lot") ||
+    q.includes("risk") ||
+    q.includes("position") ||
+    q.includes("size")
+  ) {
+    const rupeeMatch = query.match(/₹?\s*(\d[\d,]*)/);
+    const customRisk = rupeeMatch
+      ? Number(rupeeMatch[1].replace(/,/g, ""))
+      : NaN;
+    const riskBudget =
+      Number.isFinite(customRisk) && customRisk >= 100
+        ? customRisk
+        : settings.maxDailyLoss > 0
+          ? settings.maxDailyLoss
+          : 2000;
+
+    const specs = [
+      { index: "NIFTY", lotSize: 65, sampleSlPts: 15 },
+      { index: "SENSEX", lotSize: 20, sampleSlPts: 35 },
+      { index: "BANKNIFTY", lotSize: 30, sampleSlPts: 25 },
+    ];
+
+    const lines = [
+      isHi
+        ? `**Safe Indian F&O Lot Sizing (${formatINR(riskBudget)} Risk Budget par):**`
+        : `**Safe Indian F&O Position Sizing (for ${formatINR(riskBudget)} Risk):**`,
+      isHi
+        ? `• Formula: \`Lots = floor((Risk − ₹60 taxes/brokerage) / (SL Pts × Lot Size))\``
+        : `• Formula: \`Lots = floor((Risk − ₹60 taxes/brokerage) / (SL Pts × Lot Size))\``,
+      ...specs.map((sp) => {
+        const netRisk = Math.max(0, riskBudget - 60);
+        const perLotRisk = sp.sampleSlPts * sp.lotSize;
+        const safeLots = Math.max(0, Math.floor(netRisk / perLotRisk));
+        const maxSlFor1Lot = Math.floor(netRisk / sp.lotSize);
+        return `• **${sp.index} (1 Lot = ${sp.lotSize} qty)**: At ${sp.sampleSlPts}-pt SL (${formatINR(perLotRisk)}/lot risk) → **${safeLots} Lot(s)** (${safeLots * sp.lotSize} qty). Max SL for 1 lot = **${maxSlFor1Lot} pts**`;
+      }),
+      isHi
+        ? `\n💡 Har round-trip par **₹40 flat brokerage + ~₹20+ Govt taxes** lagte hain — isliye 1 lot ke sath max risk ${formatINR(riskBudget)} ke andar hi rakhein.`
+        : `\n💡 Remember ~₹40 brokerage + statutory taxes per round-trip trade before scaling lots.`,
+    ];
+    return lines.join("\n");
+  }
+
+  // 6. General Live Desk Summary fallback
+  const topStrat = ctx.strategyPerformance[0];
+  return [
+    isHi
+      ? `**Live Desk Snapshot (${ctx.todayIST})**`
+      : `**Live Desk Snapshot (${ctx.todayIST})**`,
+    `• **Today:** ${ctx.today.tradeCount}T | Net After Tax ${formatINR(ctx.today.netAfterTax, { showSign: true })}`,
+    `• **This Week:** ${ctx.weekly.tradeCount}T | Net After Tax ${formatINR(ctx.weekly.netAfterTax, { showSign: true })} (${ctx.weekly.winRatePct.toFixed(0)}% Win)`,
+    `• **This Month:** ${ctx.monthly.tradeCount}T | Net After Tax ${formatINR(ctx.monthly.netAfterTax, { showSign: true })} | Charges ${formatINR(ctx.monthly.totalCharges)}`,
+    `• **Overall:** ${ctx.overall.tradeCount}T | Gross ${formatINR(ctx.overall.grossPnl, { showSign: true })} − Fees ${formatINR(ctx.overall.totalCharges)} = **${formatINR(ctx.overall.netAfterTax, { showSign: true })}**`,
+    topStrat
+      ? `• **Top Strategy:** ${topStrat.strategy} (${formatINR(topStrat.netWonAfterTax, { showSign: true })}, ${topStrat.winRatePct.toFixed(0)}% Win)`
+      : "• **Vault Ready:** 16+ structured Indian F&O strategies active.",
+    isHi
+      ? "\nAap mujhse rule audit, strategy ranking, sideways/expiry setups, broker P&L comparison, ya `save strategy: ...` / `add rule: ...` bolkar direct training bhi kar sakte hain!"
+      : "\nAsk me for a rule violation audit, strategy ranking, regime setup recommendations, broker comparison, lot sizing math, or type `save strategy: ...` / `add rule: ...`.",
+  ].join("\n");
+}
+
+async function callGemini(
+  apiKey: string,
+  systemPrompt: string,
+  history: ArthaChatMessage[],
+  userText: string,
+): Promise<string> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 22000);
+
+  try {
+    const contents = [
+      ...history.slice(-8).map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }],
+      })),
+      { role: "user", parts: [{ text: userText }] },
+    ];
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }],
+          },
+          contents,
+          generationConfig: {
+            temperature: 0.35,
+            maxOutputTokens: 900,
+          },
+        }),
+      },
+    );
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw new Error(`Gemini API HTTP ${res.status}: ${errBody.slice(0, 140)}`);
+    }
+
+    const json = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+    const text =
+      json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
+      "";
+    if (!text.trim()) throw new Error("Empty Gemini response.");
+    return text.trim();
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+async function callGroq(
+  apiKey: string,
+  systemPrompt: string,
+  history: ArthaChatMessage[],
+  userText: string,
+): Promise<string> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 22000);
+
+  try {
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...history.slice(-8).map((m) => ({
+        role: m.role,
+        content: m.content,
+      })),
+      { role: "user", content: userText },
+    ];
+
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: "llama-3.3-70b-versatile",
+        messages,
+        temperature: 0.35,
+        max_tokens: 900,
+      }),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      throw new Error(`Groq API HTTP ${res.status}: ${errBody.slice(0, 140)}`);
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = json.choices?.[0]?.message?.content ?? "";
+    if (!text.trim()) throw new Error("Empty Groq response.");
+    return text.trim();
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+export async function runArthaChatTurn(params: {
+  userText: string;
+  history: ArthaChatMessage[];
+  ctx: CompiledDeskContext;
+  strategies: BotStrategy[];
+  settings: ArthaChatSettings;
+  onSaveStrategyCommand: (s: NewBotStrategyInput) => Promise<BotStrategy>;
+  onAddRuleCommand: (ruleText: string) => void;
+}): Promise<{
+  reply: string;
+  engineUsed: "Quant Engine" | "Gemini 2.5 Flash" | "Groq Llama 3.3 70B";
+}> {
+  const {
+    userText,
+    history,
+    ctx,
+    strategies,
+    settings,
+    onSaveStrategyCommand,
+    onAddRuleCommand,
+  } = params;
+
+  // Conversational Training ("save strategy: ..." or "add rule: ...")
+  const cmd = tryParseChatSaveCommand(userText);
+  if (cmd) {
+    if (cmd.type === "STRATEGY") {
+      const saved = await onSaveStrategyCommand(cmd.strategy);
+      return {
+        engineUsed: "Quant Engine",
+        reply:
+          settings.language === "Hinglish"
+            ? `✅ Strategy **${saved.name}** aapke Strategy Vault me save ho gayi!\n• Category: ${saved.category} | Regime: ${saved.market_regime} | ${saved.instruments.join("/")} (${saved.timeframe})\n• Entry: ${saved.entry_rules}\n• Ab ye strategy \`+ Log Trade\` aur \`OCR Staging\` dropdown me bhi available hai.`
+            : `✅ Saved strategy **${saved.name}** to your Strategy Vault!\n• Category: ${saved.category} | Regime: ${saved.market_regime} | ${saved.instruments.join("/")} (${saved.timeframe})\n• Entry: ${saved.entry_rules}\n• It is now synced with \`+ Log Trade\` and \`OCR Staging\` dropdowns.`,
+      };
+    } else {
+      onAddRuleCommand(cmd.ruleText);
+      return {
+        engineUsed: "Quant Engine",
+        reply:
+          settings.language === "Hinglish"
+            ? `✅ New Discipline Rule save ho gaya: "${cmd.ruleText}"`
+            : `✅ Added new Discipline Rule: "${cmd.ruleText}"`,
+      };
+    }
+  }
+
+  const apiKey = getEffectiveApiKey(settings);
+  if (!apiKey) {
+    return {
+      engineUsed: "Quant Engine",
+      reply: generateOfflineQuantReply(userText, ctx, strategies, settings),
+    };
+  }
+
+  const languageRule =
+    settings.language === "Hinglish"
+      ? "Respond in crisp, natural Indian trader Hinglish (mix of clear English trading terms + conversational Hindi like 'aaj', 'dekho', 'risk'). Use ₹ formatting cleanly."
+      : "Respond in crisp, concise institutional English suitable for Indian F&O and equity traders. Use ₹ formatting cleanly.";
+
+  const systemPrompt = [
+    "You are ArthaChat, a quantitative Indian Stock Market (NIFTY, SENSEX, BANKNIFTY F&O & Equity) trading coach and rule auditor inside ArthaDesk.",
+    languageRule,
+    "CRITICAL GUARDRAILS: Never give buy/sell calls, stock tips, target price predictions, or financial advice. Only analyze the user's real historical ledger numbers, brokerage/tax impact (₹40 round-trip + statutory taxes), lot sizing (NIFTY=65, SENSEX=20, BANKNIFTY=30), active Strategy Vault setups, and Discipline Rules. Keep answers concise, bulleted, and directly grounded in the numbers below.",
+    ctx.contextPromptText,
+  ].join("\n\n");
+
+  try {
+    if (settings.provider === "groq") {
+      const reply = await callGroq(apiKey, systemPrompt, history, userText);
+      return { reply, engineUsed: "Groq Llama 3.3 70B" };
+    }
+    const reply = await callGemini(apiKey, systemPrompt, history, userText);
+    return { reply, engineUsed: "Gemini 2.5 Flash" };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Cloud LLM request failed";
+    const fallback = generateOfflineQuantReply(userText, ctx, strategies, settings);
+    return {
+      engineUsed: "Quant Engine",
+      reply: `*(Cloud AI fallback: ${errMsg} — switched to Offline Quant Engine)*\n\n${fallback}`,
+    };
+  }
+}

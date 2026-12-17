@@ -266,3 +266,51 @@ export interface ParsedImportRow {
   external_ref: string;
   isDuplicate?: boolean;
 }
+
+export type MarketRegime = "Trending" | "Sideways" | "Volatile" | "Expiry Day";
+
+export type StrategyCategory =
+  | "Option Buying"
+  | "Option Selling"
+  | "Scalping"
+  | "Swing / Equity";
+
+export interface BotStrategy {
+  id: string;
+  user_id: string;
+  name: string;
+  category: StrategyCategory | string;
+  market_regime: MarketRegime;
+  instruments: string[];
+  timeframe: string;
+  entry_rules: string;
+  sl_target_rules: string;
+  avoid_conditions: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export type NewBotStrategyInput = Omit<
+  BotStrategy,
+  "id" | "user_id" | "created_at"
+>;
+
+export type ArthaChatProvider = "gemini" | "groq";
+
+export type ArthaChatLanguage = "Hinglish" | "English";
+
+export interface ArthaChatSettings {
+  provider: ArthaChatProvider;
+  apiKey: string;
+  language: ArthaChatLanguage;
+  maxDailyLoss: number;
+  maxTradesPerDay: number;
+}
+
+export interface ArthaChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  engineUsed?: "Quant Engine" | "Gemini 2.5 Flash" | "Groq Llama 3.3 70B";
+  timestamp: string;
+}

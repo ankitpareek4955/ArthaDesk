@@ -45,6 +45,7 @@ interface DayDetailDrawerProps {
   brokers: BrokerAccount[];
   primaryBrokerId: string;
   daySummary?: DailyCellSummary;
+  vaultStrategies?: string[];
   onClose: () => void;
   onDateChange: (nextDate: string) => void;
   onSaveEntry: (input: NewEntryInput, editId?: string) => Promise<void>;
@@ -63,6 +64,7 @@ export function DayDetailDrawer({
   brokers,
   primaryBrokerId,
   daySummary,
+  vaultStrategies = [],
   onClose,
   onDateChange,
   onSaveEntry,
@@ -99,6 +101,17 @@ export function DayDetailDrawer({
     return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
   }, []);
 
+  const availableStrategies = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...STRATEGY_PRESETS,
+          ...vaultStrategies.filter((s) => s.trim().length > 0),
+        ]),
+      ),
+    [vaultStrategies],
+  );
+
   const [charges, setCharges] = useState<string>("0");
   const [autoIndianTaxes, setAutoIndianTaxes] = useState<boolean>(true);
   const [turnoverOverride, setTurnoverOverride] = useState<string>("");
@@ -130,7 +143,7 @@ export function DayDetailDrawer({
         const existingStrat = editingEntry.strategy ?? "";
         if (
           existingStrat &&
-          (STRATEGY_PRESETS as readonly string[]).includes(existingStrat)
+          availableStrategies.includes(existingStrat)
         ) {
           setStrategySelect(existingStrat);
           setCustomStrategy("");
@@ -742,7 +755,7 @@ export function DayDetailDrawer({
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
                   >
                     <option value="">No Strategy</option>
-                    {STRATEGY_PRESETS.map((st) => (
+                    {availableStrategies.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>

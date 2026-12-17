@@ -233,3 +233,58 @@ end;
 $$;
 
 grant execute on function public.ensure_user_brokers() to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 5. ArthaChat AI Strategy Vault (public.bot_strategies)
+-- ----------------------------------------------------------------------------
+create table if not exists public.bot_strategies (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  category text not null default 'Option Buying',
+  market_regime text not null default 'Trending' check (market_regime in ('Trending', 'Sideways', 'Volatile', 'Expiry Day')),
+  instruments text[] not null default '{}',
+  timeframe text not null default '5m',
+  entry_rules text not null default '',
+  sl_target_rules text not null default '',
+  avoid_conditions text not null default '',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint bot_strategies_user_name_unique unique (user_id, name)
+);
+
+create index if not exists bot_strategies_user_id_idx
+  on public.bot_strategies (user_id, created_at asc);
+
+grant select, insert, update, delete on table public.bot_strategies to authenticated;
+
+alter table public.bot_strategies enable row level security;
+
+drop policy if exists "Users can view their own bot strategies" on public.bot_strategies;
+create policy "Users can view their own bot strategies"
+  on public.bot_strategies
+  for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users can insert their own bot strategies" on public.bot_strategies;
+create policy "Users can insert their own bot strategies"
+  on public.bot_strategies
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update their own bot strategies" on public.bot_strategies;
+create policy "Users can update their own bot strategies"
+  on public.bot_strategies
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can delete their own bot strategies" on public.bot_strategies;
+create policy "Users can delete their own bot strategies"
+  on public.bot_strategies
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);

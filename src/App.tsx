@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { AnalyticsCharts } from "./components/AnalyticsCharts";
+import { ArthaChat } from "./components/ArthaChat";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
@@ -38,6 +39,7 @@ import {
   type NewEntryInput,
   type WorkspaceMode,
 } from "./hooks/useTradeLedger";
+import { useBotStrategies } from "./hooks/useBotStrategies";
 import { LandingPage } from "./pages/LandingPage";
 import type {
   BoardTimeframe,
@@ -122,6 +124,8 @@ export function App() {
     resetDemoData,
     signOut,
   } = useTradeLedger();
+
+  const botVault = useBotStrategies(user, user ? workspaceMode : "DEMO");
 
   const [enteredDemo, setEnteredDemo] = useState<boolean>(() => {
     try {
@@ -924,6 +928,7 @@ export function App() {
         brokers={brokers}
         primaryBrokerId={primaryBroker?.id ?? brokers[0]?.id ?? ""}
         daySummary={dailyMap.get(drawerDate)}
+        vaultStrategies={botVault.activeStrategyNames}
         onClose={() => {
           setDrawerOpen(false);
           setEditingEntry(null);
@@ -956,6 +961,7 @@ export function App() {
         initialBroker={syncInitialBroker}
         entries={entries}
         workspaceMode={user ? workspaceMode : "DEMO"}
+        vaultStrategies={botVault.activeStrategyNames}
         onBulkImport={bulkImportEntries}
         onSaveSnapshot={saveBrokerSnapshot}
         onSaveScreenshotTrade={addEntry}
@@ -1002,6 +1008,27 @@ export function App() {
         weekStartISO={weekStartISO}
         focusDate={shareFocusDate}
         initialScope={shareCardScope}
+      />
+
+      <ArthaChat
+        workspaceMode={user ? workspaceMode : "DEMO"}
+        isDemoMode={isDemoMode}
+        enrichedEntries={enrichedEntries}
+        brokers={brokers}
+        todayIST={todayIST}
+        strategies={botVault.strategies}
+        rules={botVault.rules}
+        storageBackend={botVault.storageBackend}
+        onAddStrategy={botVault.addStrategy}
+        onUpdateStrategy={botVault.updateStrategy}
+        onToggleStrategyActive={botVault.toggleStrategyActive}
+        onDeleteStrategy={botVault.deleteStrategy}
+        onSeedStarter16={botVault.seedStarter16}
+        onBulkImportStrategies={botVault.bulkImportStrategies}
+        onAddRule={botVault.addRule}
+        onUpdateRule={botVault.updateRule}
+        onDeleteRule={botVault.deleteRule}
+        onResetDefaultRules={botVault.resetDefaultRules}
       />
     </div>
   );

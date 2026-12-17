@@ -65,6 +65,7 @@ interface SyncBrokersModalProps {
   initialBroker?: BrokerName;
   entries: LedgerEntry[];
   workspaceMode: WorkspaceMode;
+  vaultStrategies?: string[];
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
   onSaveSnapshot: (input: BrokerSnapshotInput) => Promise<void>;
   onSaveScreenshotTrade: (input: NewEntryInput) => Promise<unknown>;
@@ -116,6 +117,7 @@ export function SyncGrowwModal({
   initialBroker = "Groww",
   entries,
   workspaceMode,
+  vaultStrategies = [],
   onBulkImport,
   onSaveSnapshot,
   onSaveScreenshotTrade: _onSaveScreenshotTrade,
@@ -136,6 +138,17 @@ export function SyncGrowwModal({
     STRATEGY_PRESETS[0],
   );
   const [batchMistake, setBatchMistake] = useState<string>("Followed Plan");
+
+  const availableStrategies = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...STRATEGY_PRESETS,
+          ...vaultStrategies.filter((s) => s.trim().length > 0),
+        ]),
+      ),
+    [vaultStrategies],
+  );
 
   const selectedBrokerAccount = useMemo(
     () =>
@@ -981,7 +994,7 @@ export function SyncGrowwModal({
                         className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
                       >
                         <option value="">No Strategy</option>
-                        {STRATEGY_PRESETS.map((st) => (
+                        {availableStrategies.map((st) => (
                           <option key={st} value={st}>
                             {st}
                           </option>
@@ -1142,7 +1155,7 @@ export function SyncGrowwModal({
                       </tbody>
                     </table>
                     <datalist id="broker-strategy-presets">
-                      {STRATEGY_PRESETS.map((st) => (
+                      {availableStrategies.map((st) => (
                         <option key={st} value={st} />
                       ))}
                     </datalist>
@@ -1411,7 +1424,7 @@ export function SyncGrowwModal({
                     className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
                   >
                     <option value="">Strategy...</option>
-                    {STRATEGY_PRESETS.map((st) => (
+                    {availableStrategies.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
@@ -1710,7 +1723,7 @@ export function SyncGrowwModal({
                       </tbody>
                     </table>
                     <datalist id="ocr-strategy-presets">
-                      {STRATEGY_PRESETS.map((st) => (
+                      {availableStrategies.map((st) => (
                         <option key={st} value={st} />
                       ))}
                     </datalist>
@@ -1896,7 +1909,7 @@ export function SyncGrowwModal({
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:focus:border-[#00D09C]/60"
                   >
                     <option value="">No Strategy</option>
-                    {STRATEGY_PRESETS.map((st) => (
+                    {availableStrategies.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
