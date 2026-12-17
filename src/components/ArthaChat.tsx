@@ -473,7 +473,7 @@ export function ArthaChat({
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Open ArthaChat Trading Coach"
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-white px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-[#00D09C]/45 dark:bg-[#10151E] dark:text-white dark:shadow-black/60 dark:hover:border-[#00D09C]"
+          className="fixed bottom-5 right-5 z-[9999] inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-white px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-[#00D09C]/45 dark:bg-[#10151E] dark:text-white dark:shadow-black/60 dark:hover:border-[#00D09C]"
         >
           <span className="relative flex h-2.5 w-2.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 dark:bg-[#00D09C]" />
@@ -491,7 +491,7 @@ export function ArthaChat({
 
       {/* Drawer Backdrop & Responsive Container */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[9999] flex justify-end bg-black/50 backdrop-blur-[2px]">
           {/* Click backdrop to close */}
           <div
             className="flex-1"

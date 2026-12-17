@@ -522,8 +522,9 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
-      <HeaderBar
+    <>
+      <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
+        <HeaderBar
         activeFilter={activeFilter}
         onFilterChange={setActiveFilter}
         activeView={activeView}
@@ -1009,6 +1010,7 @@ export function App() {
         focusDate={shareFocusDate}
         initialScope={shareCardScope}
       />
+      </div>
 
       <ArthaChat
         workspaceMode={user ? workspaceMode : "DEMO"}
@@ -1030,7 +1032,7 @@ export function App() {
         onDeleteRule={botVault.deleteRule}
         onResetDefaultRules={botVault.resetDefaultRules}
       />
-    </div>
+    </>
   );
 }
 
