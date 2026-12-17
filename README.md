@@ -1,86 +1,142 @@
-# ArthaDesk (TradeLedger IN) — Multi-Broker Indian F&O + Equity Trading Ledger
+# ArthaDesk — Multi-Broker Indian F&O Trading Ledger & AI Coach
 
-**ArthaDesk** is a full-stack Indian Stock Market (F&O + Equity) Multi-Broker Trading Ledger & Capital Management dashboard that unifies **Groww (Primary Account)**, **Upstox**, **Angel One**, and **Zerodha** into a single balanced ledger backed by **Supabase (PostgreSQL + Auth + RLS)**.
+[![Live on Vercel](https://img.shields.io/badge/Live%20App-arthadesk.vercel.app-10b981?style=for-the-badge&logo=vercel&logoColor=white)](https://arthadesk.vercel.app)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Supabase](https://img.shields.io/badge/Supabase-Auth%20%26%20Postgres-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-Responsive-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+
+**ArthaDesk** is a full-stack Indian F&O and equity trading journal, multi-broker P&L analytics platform, and discipline-focused AI trading coach. Built for active retail traders using **Groww, Upstox, Angel One, and Zerodha**, it eliminates recurring paid broker API subscriptions through client-side spreadsheet parsing, screenshot OCR, and voice trade logging — while calculating exact post-tax net P&L and auditing trades against a personal Strategy Vault.
+
+🔗 **Live App:** [https://arthadesk.vercel.app](https://arthadesk.vercel.app)  
+🧪 **Instant Access:** Includes a zero-signup **Demo Preview** workspace alongside **My Real Desk** cloud sync.
 
 ---
 
 ## Key Features
 
-- **Groww-First Multi-Broker Hierarchy:** Top-level global switcher pinned with **Groww (Primary)** first (`[Groww (Primary) | All Brokers Combined | Upstox | Angel One | Zerodha]`), and all quick-log modals pre-selected to Groww.
-- **Balanced Capital vs. Trading P&L:** Strictly separates `Net Deposited Capital (Deposits - Withdrawals)` from `Net Realized P&L (Gross P&L - Brokerage & Taxes)` so capital flows never distort trading ROI or win rate.
-- **Interactive Day-Wise Calendar & NSE/BSE Holiday Tracker:** Color-coded monthly cells (Green profit, Red loss, Amber NSE/BSE holidays, Gray weekends, Indigo dot for deposits/withdrawals) + Day Detail Drawer with **Auto-estimate Groww Charges** (₹20/order + STT + Exchange Txn + SEBI + Stamp Duty + 18% GST).
-- **Broker-Wise Capital & Performance Matrix:** Prominent Groww Primary Desk spotlight (balance, editable margin utilized, free margin, today's P&L) + 4 side-by-side broker comparison cards.
-- **Unified Chronological Running Balance Ledger:** Searchable, filterable table calculating exact per-broker and combined running balances chronologically.
-- **Visual Analytics:** Combined Equity Curve (with optional individual broker curve overlays), Monthly Net P&L Bar Chart, and Segment/Broker Contribution Breakdowns.
-- **100% Free Groww Sync, Report Importers & Backup (₹0 Out-of-the-Box):**
-  - **Sync Groww (Free)** modal with two zero-cost workflows: drag-and-drop **Groww F&O P&L / Stocks P&L `.xlsx` & `.csv`** parser (runs locally in-browser via SheetJS) and a **Quick Daily Snapshot (10-Second Sync)** with smart clipboard paste auto-fill.
-  - CSV/Excel report importer for **Zerodha Console**, **Upstox**, and **Angel One** with duplicate detection.
-  - One-click **JSON Backup/Restore** and **CSV Export**.
-- **Instant Guest/Demo Mode:** Pre-loaded realistic multi-broker Indian F&O + Equity sample data in `localStorage` so you can explore the dashboard before connecting Supabase.
+### 1. Multi-Broker Ledger & Exact Indian F&O Math
+- **Unified Broker Tracking:** Track accounts and realized P&L across **Groww**, **Upstox**, **Angel One**, and **Zerodha** individually or in a combined Desk Overview.
+- **Accurate Charges & Taxes:** Automatically computes ₹40/round-trip flat brokerage along with statutory taxes (STT, Exchange Transaction Charges, SEBI fees, Stamp Duty, and GST) to surface **Net Won After Taxes**, **ROI**, and **Margin Deployed**.
+- **Standardized Index Lot Sizing:** Built-in position sizing and risk calculator calibrated for Indian index derivatives (`NIFTY = 65`, `SENSEX = 20`, `BANKNIFTY = 30`).
+
+### 2. Zero-API Trade Ingestion
+- **Spreadsheet Import (`SheetJS`):** Upload broker `.xlsx` and `.csv` P&L reports directly in the browser.
+- **Screenshot OCR (`Tesseract.js`):** Extract executed orders from mobile/desktop broker screenshots client-side with a review staging table.
+- **Voice Trade Logging (`Web Speech API`):** Hands-free rapid trade entry with strategy and mistake tagging (`Clean Execution`, `FOMO Entry`, `Early Exit`, `Overtrading`).
+
+### 3. ArthaChat — AI Trading Coach & Strategy Vault
+- **Dual-Engine Architecture:**
+  - **Cloud AI Mode:** Powered by a secure Vercel Serverless backend (`/api/chat`) supporting **Groq** and **Google Gemini** with automatic model discovery and multi-model fallback (`400`/`404`/`429`/`503` resilience), plus optional BYOK (Bring Your Own Key) settings.
+  - **Offline Quant Engine:** Deterministic fallback engine that calculates live P&L audits, broker comparisons, expiry-day win rates, and rule checks with zero API dependency.
+- **Strategy Vault (`bot_strategies`):** Pre-loaded with **16 Indian F&O setups** across Trending, Sideways, Volatile, and Expiry Day regimes, complete with historical win-rate matching against logged trades.
+- **Bulk Playbook Importer & Conversational Training:** Paste dozens of setups at once (`.md`, `.txt`, `.csv`) or train the bot directly in chat (`save strategy: ...` / `add rule: ...`).
+- **Discipline Rule Auditor:** Monitors trades against customizable guardrails (Daily Max Loss cap, Two-Strike Rule, Max Trades/Day, and mandatory Stop-Loss discipline).
+
+### 4. Analytics, Calendar & Mobile-First Experience
+- **Interactive Views:** Desk Overview, Monthly P&L Calendar Heatmap, Strategy & Mistake Analytics (`Recharts`), Full Ledger, and Shareable P&L Cards.
+- **Mobile-Optimized UI:** Responsive bottom-sheet chat drawer, overflow-safe calendar grid, and zoom-safe form inputs (`16px` mobile inputs with `touch-action: manipulation`).
+
+---
+
+## Architecture Overview
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│                React 19 + Vite + TypeScript              │
+│  (Tailwind CSS · Recharts · SheetJS · Tesseract.js OCR)  │
+└──────────────┬───────────────────────────┬───────────────┘
+               │                           │
+               ▼                           ▼
+┌──────────────────────────────┐  ┌────────────────────────┐
+│   Vercel Serverless API      │  │   Supabase Cloud       │
+│   POST /api/chat             │  │   • Auth (Email/OAuth) │
+│   • Groq / Gemini Auto-Model │  │   • PostgreSQL + RLS   │
+│   • Server-side API Keys     │  │     - ledger_entries   │
+└──────────────────────────────┘  │     - broker_accounts  │
+                                  │     - bot_strategies   │
+                                  └────────────────────────┘
+```
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite, TypeScript, Tailwind CSS, Lucide Icons, Recharts, SheetJS (`xlsx`), `@supabase/supabase-js`
-- **Backend:** Supabase PostgreSQL, Row Level Security (RLS), Supabase Auth (Email/Password + Google OAuth)
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Recharts |
+| **Client-Side Ingestion** | SheetJS (`xlsx`), Tesseract.js (OCR), Web Speech API |
+| **Backend API** | Vercel Serverless Functions (`/api/chat.ts`) |
+| **AI / LLM Providers** | Groq API & Google Gemini API (Dynamic Model Discovery + Offline Quant Engine) |
+| **Database & Auth** | Supabase (PostgreSQL, Row Level Security, Email/Password & Google OAuth) |
+| **Deployment** | Vercel (Full-Stack Production) & GitHub Actions (Static Backup) |
 
 ---
 
-## 1. Local Setup
+## Database Schema (Supabase)
 
+All tables enforce **Row Level Security (RLS)** scoped strictly to `auth.uid() = user_id`:
+
+- **`broker_accounts`** — Broker balances, capital inflows/outflows, and primary broker status (`Groww`, `Upstox`, `Angel One`, `Zerodha`).
+- **`ledger_entries`** — Trade logs, gross P&L, itemized taxes/brokerage, net P&L, strategy tags, mistake tags, and expiry flags.
+- **`bot_strategies`** — Custom and pre-seeded trading strategies (`name`, `category`, `market_regime`, `instruments`, `timeframe`, `entry_rules`, `exit_target_rules`, `stop_loss_rules`, `avoid_conditions`, `is_active`).
+
+Run `supabase/schema.sql` in the Supabase SQL Editor to initialize tables and RLS policies.
+
+---
+
+## Local Development Setup
+
+### 1. Clone & Install
 ```bash
-git clone <your-github-repo-url>
+git clone [https://github.com/ankitpareek4955/ArthaDesk.git](https://github.com/ankitpareek4955/ArthaDesk.git)
 cd ArthaDesk
 npm install
-cp .env.example .env
 ```
 
-Fill in `.env` (optional — leaving `.env` unset runs the app in **Guest Demo Mode**):
+### 2. Configure Environment Variables
+Create a `.env` file in the project root (see `.env.example`):
 
 ```env
-VITE_SUPABASE_URL=https://your-project-ref.supabase.co
-VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+# Client-side Supabase Config
+VITE_SUPABASE_URL=your_supabase_project_url
+VITE_SUPABASE_ANON_KEY=your_supabase_anon_public_key
+
+# Server-side AI Keys (used by /api/chat on Vercel — never prefix with VITE_)
+GROQ_API_KEY=your_groq_api_key
+GEMINI_API_KEY=your_gemini_api_key
 ```
 
-Start the dev server:
-
+### 3. Run Locally
 ```bash
 npm run dev
 ```
 
----
-
-## 2. Supabase Database & Auth Setup
-
-1. Create a new project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor → New Query**, paste the full contents of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
-   - Creates `public.broker_accounts` and `public.ledger_entries`.
-   - Enables strict RLS policies (`auth.uid() = user_id`) for `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
-   - Adds the `on_auth_user_created_seed_brokers` trigger so every new signup automatically receives **Groww (`is_primary = true`)**, **Upstox**, **Angel One**, and **Zerodha**.
-3. *(Optional)* Enable **Google OAuth** under **Authentication → Providers → Google**, and add your local/production URLs to **Authentication → URL Configuration → Redirect URLs**.
+### 4. Production Build Check
+```bash
+npm run build
+```
 
 ---
 
-## 3. Free Groww Sync Workflow (No Paid API Required)
+## Deployment (Vercel)
 
-ArthaDesk requires **zero paid broker API tokens**:
-1. Click **Sync Groww (Free)** in the dashboard header.
-2. Either drop your exported **Groww F&O / Equity P&L (`.xlsx` or `.csv`)** report from `Groww Profile → Reports`, or use **Quick Daily Snapshot** to paste/enter `Available Cash`, `Margin Used`, `Today's Realized P&L`, and `Charges` in under 10 seconds.
+1. Import the repository into [Vercel](https://vercel.com) with Framework Preset **`Vite`**.
+2. Add `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `GROQ_API_KEY`, and `GEMINI_API_KEY` under **Project Settings → Environment Variables**.
+3. In **Supabase Dashboard → Authentication → URL Configuration**, set:
+   - **Site URL:** `https://arthadesk.vercel.app`
+   - **Redirect URLs:** `https://arthadesk.vercel.app/**`
+4. Push to `main` — Vercel automatically builds the React frontend and deploys `/api/chat` as a serverless function.
 
 ---
 
-## 4. GitHub Pages & Vercel Deployment
+## Disclaimer
 
-### GitHub Pages (Included CI/CD)
-1. Push this repository to GitHub (`main` branch).
-2. In GitHub **Settings → Secrets and variables → Actions**, add:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-3. In **Settings → Pages**, set **Source** to **GitHub Actions**.
-4. Every push to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), builds with `postbuild` copying `dist/index.html` → `dist/404.html` for SPA routing, and deploys automatically.
+ArthaDesk and ArthaChat are strictly **trading analytics, journaling, and personal risk-management tools**. They do not provide SEBI-registered investment advice, stock tips, or buy/sell recommendations. All trades and risk decisions remain the sole responsibility of the user.
 
-### Vercel (Alternative)
-1. Import the GitHub repository into [Vercel](https://vercel.com).
-2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel Project Environment Variables (`VITE_BASE_PATH` = `/`).
-3. Deploy (`npm run build` outputs to `dist/`).
+---
+
+## Author
+
+**Ankit Pareek**  
+- GitHub: [@ankitpareek4955](https://github.com/ankitpareek4955)

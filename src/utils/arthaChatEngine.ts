@@ -1160,6 +1160,70 @@ async function callGroq(
   }
 }
 
+async function tryVercelChatBackend(params: {
+  provider: "gemini" | "groq";
+  apiKey: string;
+  systemPrompt: string;
+  history: ArthaChatMessage[];
+  userText: string;
+}): Promise<{ reply: string; modelId: string } | null> {
+  if (typeof window === "undefined") return null;
+  if (window.location.hostname.endsWith("github.io")) return null;
+
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 26000);
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        provider: params.provider,
+        apiKey: params.apiKey,
+        systemPrompt: params.systemPrompt,
+        history: params.history.slice(-8).map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        userText: params.userText,
+      }),
+    });
+
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      return null;
+    }
+
+    const data = (await res.json()) as {
+      reply?: string;
+      modelId?: string;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      // If server has no API key configured and browser has none, let Quant Engine handle it
+      if (res.status === 400 && /No API key configured/i.test(data.error || "")) {
+        return null;
+      }
+      throw new Error(data.error || `Server /api/chat HTTP ${res.status}`);
+    }
+
+    if (data.reply && data.modelId) {
+      return { reply: data.reply, modelId: data.modelId };
+    }
+    return null;
+  } catch (err) {
+    // Only ignore network/JSON parse errors when running static local dev without /api backend
+    if (err instanceof TypeError || (err instanceof DOMException && err.name === "AbortError")) {
+      return null;
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export async function runArthaChatTurn(params: {
   userText: string;
   history: ArthaChatMessage[];
@@ -1207,14 +1271,6 @@ export async function runArthaChatTurn(params: {
     }
   }
 
-  const apiKey = getEffectiveApiKey(settings);
-  if (!apiKey) {
-    return {
-      engineUsed: "Quant Engine",
-      reply: generateOfflineQuantReply(userText, ctx, strategies, settings),
-    };
-  }
-
   const languageRule =
     settings.language === "Hinglish"
       ? "Respond in crisp, natural Indian trader Hinglish (mix of clear English trading terms + conversational Hindi like 'aaj', 'dekho', 'risk'). Use ₹ formatting cleanly."
@@ -1227,7 +1283,41 @@ export async function runArthaChatTurn(params: {
     ctx.contextPromptText,
   ].join("\n\n");
 
+  const apiKey = getEffectiveApiKey(settings);
+
   try {
+    // Prefer Vercel /api/chat backend when deployed on Vercel (supports server env keys too)
+    const serverResult = await tryVercelChatBackend({
+      provider: settings.provider,
+      apiKey,
+      systemPrompt,
+      history,
+      userText,
+    });
+    if (serverResult) {
+      if (settings.provider === "groq") {
+        writeLocalModelCache(GROQ_MODEL_CACHE_KEY, serverResult.modelId);
+        return {
+          reply: serverResult.reply,
+          engineUsed: `Groq · ${serverResult.modelId}`,
+          detectedModel: serverResult.modelId,
+        };
+      }
+      writeLocalModelCache(GEMINI_MODEL_CACHE_KEY, serverResult.modelId);
+      return {
+        reply: serverResult.reply,
+        engineUsed: `Gemini · ${serverResult.modelId}`,
+        detectedModel: serverResult.modelId,
+      };
+    }
+
+    if (!apiKey) {
+      return {
+        engineUsed: "Quant Engine",
+        reply: generateOfflineQuantReply(userText, ctx, strategies, settings),
+      };
+    }
+
     if (settings.provider === "groq") {
       const { reply, modelId } = await callGroq(
         apiKey,
