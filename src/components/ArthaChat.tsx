@@ -38,7 +38,9 @@ import type {
   NewBotStrategyInput,
 } from "../types/trading";
 import {
+  clearCachedGeminiModel,
   compileLiveDeskContext,
+  getCachedGeminiModel,
   getEffectiveApiKey,
   matchStrategyLedgerStats,
   runArthaChatTurn,
@@ -219,6 +221,9 @@ export function ArthaChat({
   const [settings, setSettings] = useState<ArthaChatSettings>(
     loadInitialSettings,
   );
+  const [activeGeminiModel, setActiveGeminiModel] = useState<string>(() =>
+    getCachedGeminiModel(),
+  );
 
   // Chat state
   const [messages, setMessages] = useState<ArthaChatMessage[]>([
@@ -264,6 +269,10 @@ export function ArthaChat({
   const [editingRuleDraft, setEditingRuleDraft] = useState("");
 
   const persistSettings = (next: ArthaChatSettings) => {
+    if (next.apiKey !== settings.apiKey) {
+      clearCachedGeminiModel();
+      setActiveGeminiModel("");
+    }
     setSettings(next);
     try {
       localStorage.setItem(API_KEY_STORAGE_KEY, next.apiKey);
@@ -323,7 +332,7 @@ export function ArthaChat({
     setSending(true);
 
     try {
-      const { reply, engineUsed } = await runArthaChatTurn({
+      const { reply, engineUsed, detectedGeminiModel } = await runArthaChatTurn({
         userText: raw,
         history: nextHistory,
         ctx: liveDeskContext,
@@ -332,6 +341,12 @@ export function ArthaChat({
         onSaveStrategyCommand: onAddStrategy,
         onAddRuleCommand: onAddRule,
       });
+
+      if (detectedGeminiModel) {
+        setActiveGeminiModel(detectedGeminiModel);
+      } else if (settings.provider === "gemini" && !getCachedGeminiModel()) {
+        setActiveGeminiModel("");
+      }
 
       const assistantMsg: ArthaChatMessage = {
         id: `a-${Date.now()}`,
@@ -534,7 +549,11 @@ export function ArthaChat({
                       }`}
                     >
                       <Sparkles className="h-2.5 w-2.5" />
-                      {hasCloudKey ? "AI Connected" : "Quant Engine"}
+                      {hasCloudKey
+                        ? settings.provider === "gemini" && activeGeminiModel
+                          ? `AI · ${activeGeminiModel}`
+                          : "AI Connected"
+                        : "Quant Engine"}
                     </span>
                   </div>
                 </div>
@@ -648,7 +667,7 @@ export function ArthaChat({
                         style={{ touchAction: "manipulation" }}
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white sm:text-xs"
                       >
-                        <option value="gemini">Gemini 2.5 Flash</option>
+                        <option value="gemini">Google Gemini (Auto Latest Flash)</option>
                         <option value="groq">Groq Llama 3.3 70B</option>
                       </select>
                     </div>
@@ -672,6 +691,14 @@ export function ArthaChat({
                         <option value="English">English</option>
                       </select>
                     </div>
+                    {settings.provider === "gemini" && (
+                      <p className="mt-1 font-num text-[10px] text-slate-500 dark:text-slate-400">
+                        Active Gemini Model:{" "}
+                        <span className="font-semibold text-emerald-700 dark:text-[#00D09C]">
+                          {activeGeminiModel || "Auto-detects newest Flash on send"}
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -708,6 +735,14 @@ export function ArthaChat({
                         )}
                       </button>
                     </div>
+                    {settings.provider === "gemini" && (
+                      <p className="mt-1 font-num text-[10px] text-slate-500 dark:text-slate-400">
+                        Active Gemini Model:{" "}
+                        <span className="font-semibold text-emerald-700 dark:text-[#00D09C]">
+                          {activeGeminiModel || "Auto-detects newest Flash on send"}
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -753,6 +788,14 @@ export function ArthaChat({
                         className="font-num w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-base text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white sm:text-xs"
                       />
                     </div>
+                    {settings.provider === "gemini" && (
+                      <p className="mt-1 font-num text-[10px] text-slate-500 dark:text-slate-400">
+                        Active Gemini Model:{" "}
+                        <span className="font-semibold text-emerald-700 dark:text-[#00D09C]">
+                          {activeGeminiModel || "Auto-detects newest Flash on send"}
+                        </span>
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

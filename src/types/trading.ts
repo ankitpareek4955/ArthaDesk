@@ -311,6 +311,6 @@ export interface ArthaChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-  engineUsed?: "Quant Engine" | "Gemini 2.5 Flash" | "Groq Llama 3.3 70B";
+  engineUsed?: string;
   timestamp: string;
 }

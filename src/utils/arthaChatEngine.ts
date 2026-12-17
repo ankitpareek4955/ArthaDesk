@@ -683,58 +683,258 @@ export function generateOfflineQuantReply(
   ].join("\n");
 }
 
+export const GEMINI_MODEL_CACHE_KEY = "arthachat_gemini_model";
+
+const EXCLUDED_GEMINI_TERMS = [
+  "embedding",
+  "image",
+  "tts",
+  "audio",
+  "veo",
+  "lyria",
+  "robotics",
+  "computer-use",
+  "aqa",
+];
+
+export function getCachedGeminiModel(): string {
+  try {
+    return (localStorage.getItem(GEMINI_MODEL_CACHE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setCachedGeminiModel(modelId: string): void {
+  try {
+    localStorage.setItem(GEMINI_MODEL_CACHE_KEY, modelId);
+  } catch {
+    // Ignore storage limits
+  }
+}
+
+export function clearCachedGeminiModel(): void {
+  try {
+    localStorage.removeItem(GEMINI_MODEL_CACHE_KEY);
+  } catch {
+    // Ignore storage limits
+  }
+}
+
+function scoreGeminiModel(modelId: string): number {
+  const lower = modelId.toLowerCase();
+  if (lower === "gemini-flash-latest") return 9800;
+  if (lower === "gemini-flash-lite-latest") return 7600;
+
+  // Parse major/minor version (e.g., gemini-3.0-flash -> 3*100 + 0, gemini-2.5-flash -> 250)
+  const verMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
+  const major = verMatch ? Number(verMatch[1]) : 0;
+  const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
+  const verScore = major * 100 + minor * 10;
+
+  const isLite = lower.includes("lite");
+  const isFlash = lower.includes("flash");
+  const isUnstable =
+    lower.includes("exp") ||
+    lower.includes("preview") ||
+    lower.includes("thinking");
+  const stabilityBonus = isUnstable ? 0 : 40;
+
+  if (isFlash && !isLite) {
+    return 9000 + verScore + stabilityBonus;
+  }
+  if (isFlash && isLite) {
+    return 7000 + verScore + stabilityBonus;
+  }
+  return 5000 + verScore + stabilityBonus;
+}
+
+interface GeminiListModelsResponse {
+  models?: Array<{
+    name?: string;
+    supportedGenerationMethods?: string[];
+  }>;
+}
+
+async function discoverGeminiCandidates(
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models",
+    {
+      method: "GET",
+      headers: {
+        "x-goog-api-key": apiKey.trim(),
+      },
+      signal,
+    },
+  );
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(
+      `Gemini ListModels HTTP ${res.status}: ${errBody.slice(0, 140)}`,
+    );
+  }
+
+  const data = (await res.json()) as GeminiListModelsResponse;
+  const models = Array.isArray(data.models) ? data.models : [];
+
+  const filtered = models
+    .filter((m) => {
+      const methods = m.supportedGenerationMethods ?? [];
+      if (!methods.includes("generateContent")) return false;
+      const id = (m.name || "").replace(/^models\//, "").toLowerCase();
+      if (!id.startsWith("gemini-")) return false;
+      return !EXCLUDED_GEMINI_TERMS.some((term) => id.includes(term));
+    })
+    .map((m) => (m.name || "").replace(/^models\//, "").trim())
+    .filter(Boolean);
+
+  const unique = Array.from(new Set(filtered));
+  unique.sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a));
+  return unique;
+}
+
+class GeminiHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function postGeminiGenerateContent(
+  apiKey: string,
+  modelId: string,
+  systemPrompt: string,
+  history: ArthaChatMessage[],
+  userText: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const contents = [
+    ...history.slice(-8).map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    })),
+    { role: "user", parts: [{ text: userText }] },
+  ];
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey.trim(),
+      },
+      signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemPrompt }],
+        },
+        contents,
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens: 900,
+        },
+      }),
+    },
+  );
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new GeminiHttpError(
+      res.status,
+      `Gemini API HTTP ${res.status} (${modelId}): ${errBody.slice(0, 140)}`,
+    );
+  }
+
+  const json = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const text =
+    json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
+    "";
+  if (!text.trim()) throw new Error(`Empty response from ${modelId}.`);
+  return text.trim();
+}
+
 async function callGemini(
   apiKey: string,
   systemPrompt: string,
   history: ArthaChatMessage[],
   userText: string,
-): Promise<string> {
+): Promise<{ reply: string; modelId: string }> {
+  const cleanKey = apiKey.trim();
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 22000);
+  const timeout = window.setTimeout(() => controller.abort(), 25000);
 
   try {
-    const contents = [
-      ...history.slice(-8).map((m) => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
-      })),
-      { role: "user", parts: [{ text: userText }] },
-    ];
+    const tried = new Set<string>();
+    const cachedModel = getCachedGeminiModel();
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemPrompt }],
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.35,
-            maxOutputTokens: 900,
-          },
-        }),
-      },
-    );
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      throw new Error(`Gemini API HTTP ${res.status}: ${errBody.slice(0, 140)}`);
+    if (cachedModel) {
+      tried.add(cachedModel);
+      try {
+        const reply = await postGeminiGenerateContent(
+          cleanKey,
+          cachedModel,
+          systemPrompt,
+          history,
+          userText,
+          controller.signal,
+        );
+        return { reply, modelId: cachedModel };
+      } catch (err) {
+        // On 404 for cached model, clear cache and rediscover live models below
+        if (err instanceof GeminiHttpError && err.status === 404) {
+          clearCachedGeminiModel();
+        } else {
+          throw err;
+        }
+      }
     }
 
-    const json = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    const text =
-      json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ??
-      "";
-    if (!text.trim()) throw new Error("Empty Gemini response.");
-    return text.trim();
+    const candidates = await discoverGeminiCandidates(cleanKey, controller.signal);
+    const remaining = candidates.filter((id) => !tried.has(id));
+
+    if (remaining.length === 0) {
+      throw new Error(
+        "No active text Gemini generateContent models available for this API key.",
+      );
+    }
+
+    let lastErr: unknown = null;
+    for (const candidateId of remaining) {
+      tried.add(candidateId);
+      try {
+        const reply = await postGeminiGenerateContent(
+          cleanKey,
+          candidateId,
+          systemPrompt,
+          history,
+          userText,
+          controller.signal,
+        );
+        setCachedGeminiModel(candidateId);
+        return { reply, modelId: candidateId };
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof GeminiHttpError && err.status === 404) {
+          clearCachedGeminiModel();
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw lastErr instanceof Error
+      ? lastErr
+      : new Error("All discovered Gemini models returned 404.");
   } finally {
     window.clearTimeout(timeout);
   }
@@ -800,7 +1000,8 @@ export async function runArthaChatTurn(params: {
   onAddRuleCommand: (ruleText: string) => void;
 }): Promise<{
   reply: string;
-  engineUsed: "Quant Engine" | "Gemini 2.5 Flash" | "Groq Llama 3.3 70B";
+  engineUsed: string;
+  detectedGeminiModel?: string;
 }> {
   const {
     userText,
@@ -861,8 +1062,17 @@ export async function runArthaChatTurn(params: {
       const reply = await callGroq(apiKey, systemPrompt, history, userText);
       return { reply, engineUsed: "Groq Llama 3.3 70B" };
     }
-    const reply = await callGemini(apiKey, systemPrompt, history, userText);
-    return { reply, engineUsed: "Gemini 2.5 Flash" };
+    const { reply, modelId } = await callGemini(
+      apiKey,
+      systemPrompt,
+      history,
+      userText,
+    );
+    return {
+      reply,
+      engineUsed: `Gemini · ${modelId}`,
+      detectedGeminiModel: modelId,
+    };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "Cloud LLM request failed";
     const fallback = generateOfflineQuantReply(userText, ctx, strategies, settings);
