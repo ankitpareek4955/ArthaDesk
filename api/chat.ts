@@ -169,7 +169,7 @@ function scoreGeminiModel(modelId: string): number {
       lower.startsWith("gemini-2.0-flash-lite") ||
       lower.startsWith("gemini-2.0-flash") ||
       lower.startsWith("gemini-2.5-flash")) &&
-    !isPreviewOrExp
+      !isPreviewOrExp
       ? 350
       : 0;
 
@@ -354,7 +354,7 @@ async function callGeminiWithDiscovery(params: {
       // If model rejects thinkingConfig with 400, retry same model cleanly without it
       if (res.status === 400 && tryThinkingZero) {
         const body = await res.text().catch(() => "");
-        if (/thinking/i.test(body)) {
+        if (!/api[_ ]?key/i.test(body)) {
           res = await sendGeminiPayload({
             apiKey,
             modelId,
@@ -600,19 +600,19 @@ export async function POST(request: Request) {
     const result =
       effectiveProvider === "groq"
         ? await callGroqWithDiscovery({
-            apiKey: resolvedKey,
-            systemPrompt,
-            history,
-            userText,
-            signal: controller.signal,
-          })
+          apiKey: resolvedKey,
+          systemPrompt,
+          history,
+          userText,
+          signal: controller.signal,
+        })
         : await callGeminiWithDiscovery({
-            apiKey: resolvedKey,
-            systemPrompt,
-            history,
-            userText,
-            signal: controller.signal,
-          });
+          apiKey: resolvedKey,
+          systemPrompt,
+          history,
+          userText,
+          signal: controller.signal,
+        });
 
     return Response.json({
       ...result,
