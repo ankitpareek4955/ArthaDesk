@@ -19,7 +19,63 @@ interface ChatRequestBody {
   userText?: string;
 }
 
-const RETRYABLE_STATUSES = new Set([400, 404, 429, 500, 503]);
+const RETRYABLE_STATUSES = new Set([400, 404, 429, 500, 503, 504]);
+const MODEL_LIST_TTL_MS = 10 * 60 * 1000;
+
+interface WarmModelCache {
+  keySuffix: string;
+  models: string[];
+  fetchedAt: number;
+}
+
+let warmGeminiCache: WarmModelCache | null = null;
+let warmGroqCache: WarmModelCache | null = null;
+
+async function fetchWithStepTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  stepLabel: string,
+  parentSignal?: AbortSignal,
+): Promise<Response> {
+  const stepCtrl = new AbortController();
+  let timedOut = false;
+
+  const onParentAbort = () => {
+    stepCtrl.abort(
+      parentSignal?.reason ?? new Error(`${stepLabel} aborted by parent timeout`),
+    );
+  };
+
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      throw new UpstreamHttpError(504, `${stepLabel} aborted before start.`);
+    }
+    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    stepCtrl.abort(new Error(`${stepLabel} timed out after ${timeoutMs}ms`));
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...init, signal: stepCtrl.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new UpstreamHttpError(
+        504,
+        `${stepLabel} timed out after ${Math.round(timeoutMs / 1000)}s.`,
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+  }
+}
 
 const EXCLUDED_GEMINI_TERMS = [
   "embedding",
@@ -110,21 +166,28 @@ function scoreGroqModel(modelId: string): number {
   return score;
 }
 
-async function callGeminiWithDiscovery(params: {
-  apiKey: string;
-  systemPrompt: string;
-  history: ChatMessageInput[];
-  userText: string;
-  signal: AbortSignal;
-}): Promise<{ reply: string; modelId: string }> {
-  const { apiKey, systemPrompt, history, userText, signal } = params;
-  const listRes = await fetch(
+async function getGeminiCandidates(
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const keySuffix = apiKey.slice(-6);
+  if (
+    warmGeminiCache &&
+    warmGeminiCache.keySuffix === keySuffix &&
+    Date.now() - warmGeminiCache.fetchedAt < MODEL_LIST_TTL_MS
+  ) {
+    return warmGeminiCache.models;
+  }
+
+  const listRes = await fetchWithStepTimeout(
     "https://generativelanguage.googleapis.com/v1beta/models",
     {
       method: "GET",
       headers: { "x-goog-api-key": apiKey },
-      signal,
     },
+    10000,
+    "Gemini ListModels",
+    signal,
   );
   if (!listRes.ok) {
     const body = await listRes.text().catch(() => "");
@@ -156,6 +219,22 @@ async function callGeminiWithDiscovery(params: {
     .sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a))
     .slice(0, 4);
 
+  if (candidates.length > 0) {
+    warmGeminiCache = { keySuffix, models: candidates, fetchedAt: Date.now() };
+  }
+  return candidates;
+}
+
+async function callGeminiWithDiscovery(params: {
+  apiKey: string;
+  systemPrompt: string;
+  history: ChatMessageInput[];
+  userText: string;
+  signal: AbortSignal;
+}): Promise<{ reply: string; modelId: string }> {
+  const { apiKey, systemPrompt, history, userText, signal } = params;
+  const candidates = await getGeminiCandidates(apiKey, signal);
+
   if (candidates.length === 0) {
     throw new Error("No active Gemini text generateContent models found.");
   }
@@ -170,7 +249,7 @@ async function callGeminiWithDiscovery(params: {
         })),
         { role: "user", parts: [{ text: userText }] },
       ];
-      const res = await fetch(
+      const res = await fetchWithStepTimeout(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
         {
           method: "POST",
@@ -178,13 +257,15 @@ async function callGeminiWithDiscovery(params: {
             "Content-Type": "application/json",
             "x-goog-api-key": apiKey,
           },
-          signal,
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents,
             generationConfig: { temperature: 0.35, maxOutputTokens: 900 },
           }),
         },
+        15000,
+        `Gemini (${modelId})`,
+        signal,
       );
       if (!res.ok) {
         const body = await res.text().catch(() => "");
@@ -205,26 +286,39 @@ async function callGeminiWithDiscovery(params: {
       return { reply: text, modelId };
     } catch (err) {
       lastErr = err;
-      if (isRetryable(err)) continue;
+      if (isRetryable(err)) {
+        warmGeminiCache = null;
+        continue;
+      }
       throw err;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("Gemini call failed.");
 }
 
-async function callGroqWithDiscovery(params: {
-  apiKey: string;
-  systemPrompt: string;
-  history: ChatMessageInput[];
-  userText: string;
-  signal: AbortSignal;
-}): Promise<{ reply: string; modelId: string }> {
-  const { apiKey, systemPrompt, history, userText, signal } = params;
-  const listRes = await fetch("https://api.groq.com/openai/v1/models", {
-    method: "GET",
-    headers: { Authorization: `Bearer ${apiKey}` },
+async function getGroqCandidates(
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const keySuffix = apiKey.slice(-6);
+  if (
+    warmGroqCache &&
+    warmGroqCache.keySuffix === keySuffix &&
+    Date.now() - warmGroqCache.fetchedAt < MODEL_LIST_TTL_MS
+  ) {
+    return warmGroqCache.models;
+  }
+
+  const listRes = await fetchWithStepTimeout(
+    "https://api.groq.com/openai/v1/models",
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+    },
+    10000,
+    "Groq ListModels",
     signal,
-  });
+  );
   if (!listRes.ok) {
     const body = await listRes.text().catch(() => "");
     throw new UpstreamHttpError(
@@ -252,6 +346,22 @@ async function callGroqWithDiscovery(params: {
     .sort((a, b) => scoreGroqModel(b) - scoreGroqModel(a))
     .slice(0, 4);
 
+  if (candidates.length > 0) {
+    warmGroqCache = { keySuffix, models: candidates, fetchedAt: Date.now() };
+  }
+  return candidates;
+}
+
+async function callGroqWithDiscovery(params: {
+  apiKey: string;
+  systemPrompt: string;
+  history: ChatMessageInput[];
+  userText: string;
+  signal: AbortSignal;
+}): Promise<{ reply: string; modelId: string }> {
+  const { apiKey, systemPrompt, history, userText, signal } = params;
+  const candidates = await getGroqCandidates(apiKey, signal);
+
   if (candidates.length === 0) {
     throw new Error("No active Groq text chat models found.");
   }
@@ -266,7 +376,7 @@ async function callGroqWithDiscovery(params: {
           .map((m) => ({ role: m.role, content: m.content })),
         { role: "user", content: userText },
       ];
-      const res = await fetch(
+      const res = await fetchWithStepTimeout(
         "https://api.groq.com/openai/v1/chat/completions",
         {
           method: "POST",
@@ -274,7 +384,6 @@ async function callGroqWithDiscovery(params: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${apiKey}`,
           },
-          signal,
           body: JSON.stringify({
             model: modelId,
             messages,
@@ -282,6 +391,9 @@ async function callGroqWithDiscovery(params: {
             max_tokens: 900,
           }),
         },
+        15000,
+        `Groq (${modelId})`,
+        signal,
       );
       if (!res.ok) {
         const body = await res.text().catch(() => "");
@@ -298,7 +410,10 @@ async function callGroqWithDiscovery(params: {
       return { reply: text, modelId };
     } catch (err) {
       lastErr = err;
-      if (isRetryable(err)) continue;
+      if (isRetryable(err)) {
+        warmGroqCache = null;
+        continue;
+      }
       throw err;
     }
   }
@@ -323,7 +438,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 26000);
+  const timeout = setTimeout(
+    () => controller.abort(new Error("ArthaChat server timeout after 45s")),
+    45000,
+  );
 
   try {
     const body = (await request.json()) as ChatRequestBody;

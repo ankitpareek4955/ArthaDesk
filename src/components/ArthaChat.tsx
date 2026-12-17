@@ -288,7 +288,12 @@ export function ArthaChat({
     }
     setSettings(next);
     try {
-      localStorage.setItem(API_KEY_STORAGE_KEY, next.apiKey);
+      const cleanKey = next.apiKey.trim();
+      if (cleanKey) {
+        localStorage.setItem(API_KEY_STORAGE_KEY, cleanKey);
+      } else {
+        localStorage.removeItem(API_KEY_STORAGE_KEY);
+      }
       localStorage.setItem(
         SETTINGS_STORAGE_KEY,
         JSON.stringify({
@@ -301,6 +306,20 @@ export function ArthaChat({
     } catch {
       // Ignore storage limits
     }
+  };
+
+  const handleClearApiKey = () => {
+    try {
+      localStorage.removeItem(API_KEY_STORAGE_KEY);
+    } catch {
+      // Ignore storage limits
+    }
+    clearCachedGeminiModel();
+    clearCachedGroqModel();
+    setActiveGeminiModel("");
+    setActiveGroqModel("");
+    setShowApiKey(false);
+    setSettings((prev) => ({ ...prev, apiKey: "" }));
   };
 
   const hasCloudKey =
@@ -746,12 +765,21 @@ export function ArthaChat({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    <label
+                      htmlFor="arthachat-api-key"
+                      className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                    >
                       API Key (Optional · stored only in localStorage)
                     </label>
                     <div className="relative">
                       <input
+                        id="arthachat-api-key"
+                        name="arthachat-api-key"
                         type={showApiKey ? "text" : "password"}
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        spellCheck={false}
                         value={settings.apiKey}
                         onChange={(e) =>
                           persistSettings({
@@ -761,32 +789,38 @@ export function ArthaChat({
                         }
                         placeholder={
                           settings.provider === "gemini"
-                            ? "AIza... (or leave blank for Quant Engine)"
-                            : "gsk_... (or leave blank for Quant Engine)"
+                            ? "AIza... (leave blank to use server key / Quant)"
+                            : "gsk_... (leave blank to use server key / Quant)"
                         }
                         style={{ touchAction: "manipulation" }}
-                        className="font-num w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-2.5 pr-9 text-base text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white sm:text-xs"
+                        className={`font-num w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-2.5 text-base text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white sm:text-xs ${
+                          settings.apiKey ? "pr-20" : "pr-9"
+                        }`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowApiKey((v) => !v)}
-                        className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                      >
-                        {showApiKey ? (
-                          <EyeOff className="h-3.5 w-3.5" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" />
+                      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+                        {settings.apiKey && (
+                          <button
+                            type="button"
+                            onClick={handleClearApiKey}
+                            className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-[#2A3142] dark:bg-[#171C28] dark:text-slate-300 dark:hover:border-red-500/40 dark:hover:text-red-400"
+                          >
+                            Clear
+                          </button>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowApiKey((v) => !v)}
+                          aria-label={showApiKey ? "Hide API key" : "Show API key"}
+                          className="text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                        >
+                          {showApiKey ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    {settings.provider === "gemini" && (
-                      <p className="mt-1 font-num text-[10px] text-slate-500 dark:text-slate-400">
-                        Active Gemini Model:{" "}
-                        <span className="font-semibold text-emerald-700 dark:text-[#00D09C]">
-                          {activeGeminiModel || "Auto-detects newest Flash on send"}
-                        </span>
-                      </p>
-                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">

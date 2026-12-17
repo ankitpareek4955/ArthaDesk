@@ -975,7 +975,10 @@ async function callGemini(
 ): Promise<{ reply: string; modelId: string }> {
   const cleanKey = apiKey.trim();
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 28000);
+  const timeout = window.setTimeout(
+    () => controller.abort(new Error("Gemini client timeout after 45s")),
+    45000,
+  );
 
   try {
     return await executeWithModelFallback({
@@ -1134,7 +1137,10 @@ async function callGroq(
 ): Promise<{ reply: string; modelId: string }> {
   const cleanKey = apiKey.trim();
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 28000);
+  const timeout = window.setTimeout(
+    () => controller.abort(new Error("Groq client timeout after 45s")),
+    45000,
+  );
 
   try {
     return await executeWithModelFallback({
@@ -1200,7 +1206,11 @@ async function tryVercelChatBackend(params: {
   if (window.location.hostname.endsWith("github.io")) return null;
 
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 26000);
+  let clientTimedOut = false;
+  const timeout = window.setTimeout(() => {
+    clientTimedOut = true;
+    controller.abort(new Error("Request to /api/chat timed out after 45s"));
+  }, 45000);
 
   try {
     const res = await fetch("/api/chat", {
@@ -1253,10 +1263,19 @@ async function tryVercelChatBackend(params: {
     }
     return null;
   } catch (err) {
-    // Only ignore network/JSON parse errors when running static local dev without /api backend
-    if (err instanceof TypeError || (err instanceof DOMException && err.name === "AbortError")) {
+    if (clientTimedOut) {
+      const timeoutErr = new Error("Server /api/chat timed out after 45s.");
+      console.warn("[ArthaChat] /api/chat timed out:", timeoutErr.message);
+      throw timeoutErr;
+    }
+    // Ignore network/JSON parse errors only when running static local dev without /api backend
+    if (err instanceof TypeError) {
       console.warn("[ArthaChat] /api/chat unreachable in static mode:", err.message);
       return null;
+    }
+    if (err instanceof DOMException && err.name === "AbortError") {
+      console.warn("[ArthaChat] /api/chat aborted:", err.message);
+      throw new Error(err.message || "Server /api/chat aborted.");
     }
     throw err;
   } finally {
