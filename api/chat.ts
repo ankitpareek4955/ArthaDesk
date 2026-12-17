@@ -77,6 +77,23 @@ async function fetchWithStepTimeout(
   }
 }
 
+const slowGeminiCooldown = new Map<string, number>();
+const SLOW_COOLDOWN_MS = 5 * 60 * 1000;
+
+function isModelCoolingDown(modelId: string): boolean {
+  const until = slowGeminiCooldown.get(modelId);
+  if (!until) return false;
+  if (Date.now() > until) {
+    slowGeminiCooldown.delete(modelId);
+    return false;
+  }
+  return true;
+}
+
+function markModelSlow(modelId: string): void {
+  slowGeminiCooldown.set(modelId, Date.now() + SLOW_COOLDOWN_MS);
+}
+
 const EXCLUDED_GEMINI_TERMS = [
   "embedding",
   "image",
@@ -87,7 +104,18 @@ const EXCLUDED_GEMINI_TERMS = [
   "robotics",
   "computer-use",
   "aqa",
+  "deep-research",
+  "thinking",
 ];
+
+function isExcludedGeminiModel(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  if (!lower.startsWith("gemini-")) return true;
+  if (EXCLUDED_GEMINI_TERMS.some((term) => lower.includes(term))) return true;
+  // Skip heavy Pro models so lightweight Flash / Flash-Lite models are selected
+  if (/(?:^|-)pro(?:-|$)/.test(lower)) return true;
+  return false;
+}
 
 const EXCLUDED_GROQ_TERMS = [
   "whisper",
@@ -117,23 +145,41 @@ function isRetryable(err: unknown): boolean {
 
 function scoreGeminiModel(modelId: string): number {
   const lower = modelId.toLowerCase();
-  if (lower === "gemini-flash-latest") return 9800;
-  if (lower === "gemini-flash-lite-latest") return 7600;
+  const cooldownPenalty = isModelCoolingDown(modelId) ? -5000 : 0;
+
+  if (lower === "gemini-flash-lite-latest") return 9850 + cooldownPenalty;
+  if (lower === "gemini-flash-latest") return 9350 + cooldownPenalty;
+
   const verMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
   const major = verMatch ? Number(verMatch[1]) : 0;
   const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
-  const verScore = major * 100 + minor * 10;
+  const verScore = major * 30 + minor * 5;
+
   const isLite = lower.includes("lite");
   const isFlash = lower.includes("flash");
-  const stabilityBonus =
+  const isPreviewOrExp =
     lower.includes("exp") ||
     lower.includes("preview") ||
-    lower.includes("thinking")
-      ? 0
-      : 40;
-  if (isFlash && !isLite) return 9000 + verScore + stabilityBonus;
-  if (isFlash && isLite) return 7000 + verScore + stabilityBonus;
-  return 5000 + verScore + stabilityBonus;
+    lower.includes("latest");
+  const stabilityAdj = isPreviewOrExp ? -400 : 350;
+
+  // Prefer proven fast stable Flash-Lite & 2.0/2.5 Flash over experimental/preview models
+  const provenFastBonus =
+    (lower.startsWith("gemini-2.5-flash-lite") ||
+      lower.startsWith("gemini-2.0-flash-lite") ||
+      lower.startsWith("gemini-2.0-flash") ||
+      lower.startsWith("gemini-2.5-flash")) &&
+    !isPreviewOrExp
+      ? 350
+      : 0;
+
+  if (isLite && isFlash) {
+    return 9400 + verScore + stabilityAdj + provenFastBonus + cooldownPenalty;
+  }
+  if (isFlash) {
+    return 9000 + verScore + stabilityAdj + provenFastBonus + cooldownPenalty;
+  }
+  return 5000 + verScore + stabilityAdj + cooldownPenalty;
 }
 
 function scoreGroqModel(modelId: string): number {
@@ -185,7 +231,7 @@ async function getGeminiCandidates(
       method: "GET",
       headers: { "x-goog-api-key": apiKey },
     },
-    10000,
+    6000,
     "Gemini ListModels",
     signal,
   );
@@ -206,23 +252,65 @@ async function getGeminiCandidates(
           if (!(m.supportedGenerationMethods ?? []).includes("generateContent")) {
             return false;
           }
-          const id = (m.name || "").replace(/^models\//, "").toLowerCase();
-          return (
-            id.startsWith("gemini-") &&
-            !EXCLUDED_GEMINI_TERMS.some((term) => id.includes(term))
-          );
+          const id = (m.name || "").replace(/^models\//, "").trim();
+          return id ? !isExcludedGeminiModel(id) : false;
         })
         .map((m) => (m.name || "").replace(/^models\//, "").trim())
         .filter(Boolean),
     ),
   )
     .sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a))
-    .slice(0, 4);
+    .slice(0, 6);
 
   if (candidates.length > 0) {
     warmGeminiCache = { keySuffix, models: candidates, fetchedAt: Date.now() };
   }
   return candidates;
+}
+
+async function sendGeminiPayload(params: {
+  apiKey: string;
+  modelId: string;
+  systemPrompt: string;
+  contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+  includeZeroThinking: boolean;
+  signal: AbortSignal;
+}): Promise<Response> {
+  const {
+    apiKey,
+    modelId,
+    systemPrompt,
+    contents,
+    includeZeroThinking,
+    signal,
+  } = params;
+
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.35,
+    maxOutputTokens: 450,
+  };
+  if (includeZeroThinking) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  return fetchWithStepTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig,
+      }),
+    },
+    7500,
+    `Gemini (${modelId})`,
+    signal,
+  );
 }
 
 async function callGeminiWithDiscovery(params: {
@@ -233,40 +321,56 @@ async function callGeminiWithDiscovery(params: {
   signal: AbortSignal;
 }): Promise<{ reply: string; modelId: string }> {
   const { apiKey, systemPrompt, history, userText, signal } = params;
-  const candidates = await getGeminiCandidates(apiKey, signal);
+  const rawCandidates = await getGeminiCandidates(apiKey, signal);
+  const candidates = [...rawCandidates]
+    .sort((a, b) => scoreGeminiModel(b) - scoreGeminiModel(a))
+    .slice(0, 3);
 
   if (candidates.length === 0) {
     throw new Error("No active Gemini text generateContent models found.");
   }
 
+  const contents = [
+    ...history.slice(-6).map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    })),
+    { role: "user", parts: [{ text: userText }] },
+  ];
+
   let lastErr: unknown = null;
   for (const modelId of candidates) {
     try {
-      const contents = [
-        ...history.slice(-8).map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.content }],
-        })),
-        { role: "user", parts: [{ text: userText }] },
-      ];
-      const res = await fetchWithStepTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            generationConfig: { temperature: 0.35, maxOutputTokens: 900 },
-          }),
-        },
-        15000,
-        `Gemini (${modelId})`,
+      const tryThinkingZero = !modelId.toLowerCase().includes("gemini-2.0");
+      let res = await sendGeminiPayload({
+        apiKey,
+        modelId,
+        systemPrompt,
+        contents,
+        includeZeroThinking: tryThinkingZero,
         signal,
-      );
+      });
+
+      // If model rejects thinkingConfig with 400, retry same model cleanly without it
+      if (res.status === 400 && tryThinkingZero) {
+        const body = await res.text().catch(() => "");
+        if (/thinking/i.test(body)) {
+          res = await sendGeminiPayload({
+            apiKey,
+            modelId,
+            systemPrompt,
+            contents,
+            includeZeroThinking: false,
+            signal,
+          });
+        } else {
+          throw new UpstreamHttpError(
+            res.status,
+            `Gemini HTTP ${res.status} (${modelId}): ${body.slice(0, 140)}`,
+          );
+        }
+      }
+
       if (!res.ok) {
         const body = await res.text().catch(() => "");
         throw new UpstreamHttpError(
@@ -286,8 +390,10 @@ async function callGeminiWithDiscovery(params: {
       return { reply: text, modelId };
     } catch (err) {
       lastErr = err;
+      if (err instanceof UpstreamHttpError && err.status === 504) {
+        markModelSlow(modelId);
+      }
       if (isRetryable(err)) {
-        warmGeminiCache = null;
         continue;
       }
       throw err;
@@ -439,8 +545,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const controller = new AbortController();
   const timeout = setTimeout(
-    () => controller.abort(new Error("ArthaChat server timeout after 45s")),
-    45000,
+    () => controller.abort(new Error("ArthaChat server timeout after 26s")),
+    26000,
   );
 
   try {

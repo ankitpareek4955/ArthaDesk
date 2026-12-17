@@ -311,32 +311,31 @@ export function compileLiveDeskContext(params: {
     overtradingDays,
   };
 
-  const recentTrades = allTrades.slice(-12).reverse();
+  const recentTrades = allTrades.slice(-8).reverse();
 
   const activeVaultLines = strategies
     .filter((s) => s.is_active)
     .map(
       (s) =>
-        `- ${s.name} | ${s.category} | Regime: ${s.market_regime} | ${s.instruments.join(",")} | ${s.timeframe} | Entry: ${s.entry_rules} | SL: ${s.sl_target_rules} | Avoid: ${s.avoid_conditions}`,
+        `- ${s.name} | ${s.category} | ${s.market_regime} | ${s.instruments.join(",")} | ${s.timeframe}`,
     )
     .join("\n");
 
   const contextPromptText = [
-    `LIVE DESK METRICS (Today IST: ${todayIST}):`,
-    `- Today: ${today.tradeCount} trades, Gross ${formatINR(today.grossPnl, { showSign: true })}, Brokerage+Tax ${formatINR(today.totalCharges)}, Net After Tax ${formatINR(today.netAfterTax, { showSign: true })}, Win Rate ${today.winRatePct.toFixed(1)}%`,
-    `- This Week (${weekStart}..${weekEnd}): ${weekly.tradeCount} trades, Net ${formatINR(weekly.netAfterTax, { showSign: true })}, Taxes/Fees ${formatINR(weekly.totalCharges)}, Win Rate ${weekly.winRatePct.toFixed(1)}%`,
-    `- This Month (${monthPrefix}): ${monthly.tradeCount} trades, Net ${formatINR(monthly.netAfterTax, { showSign: true })}, Taxes/Fees ${formatINR(monthly.totalCharges)}, Win Rate ${monthly.winRatePct.toFixed(1)}%`,
-    `- Overall All-Time: ${overall.tradeCount} trades, Gross ${formatINR(overall.grossPnl, { showSign: true })}, Brokerage ${formatINR(overall.brokerage)}, Govt Taxes ${formatINR(overall.govtTaxes)}, Net Won After Tax ${formatINR(overall.netAfterTax, { showSign: true })}, Margin Deployed ${formatINR(overall.marginUsed)}, ROM ${formatPct(overall.roiOnMarginPct)}, Win Rate ${overall.winRatePct.toFixed(1)}%, Avg Win ${formatINR(overall.avgWin)}, Avg Loss ${formatINR(overall.avgLoss)}`,
-    `BROKERS: ${brokerSummary.map((b) => `${b.name}: Bal ${formatINR(b.balance)}, Net ${formatINR(b.netPnl, { showSign: true })}, Charges ${formatINR(b.totalCharges)}, ${b.tradeCount}T (${b.winRatePct.toFixed(0)}%W)`).join(" | ")}`,
-    `STRATEGY PERFORMANCE: ${strategyPerformance.slice(0, 8).map((s) => `${s.strategy}: ${s.trades}T, ${s.winRatePct.toFixed(0)}%W, Net ${formatINR(s.netWonAfterTax, { showSign: true })}, ROI ${formatPct(s.roiPct)}`).join(" | ") || "None logged yet"}`,
-    `EXPIRY VS NORMAL: ${expiryComparison.map((e) => `${e.label}: ${e.trades}T, ${e.winRatePct.toFixed(0)}%W, Net ${formatINR(e.netWonAfterTaxes, { showSign: true })}`).join(" | ")}`,
-    `MISTAKE COSTS: ${mistakeCosts.map((m) => `${m.mistakeTag}: ${m.trades}T, ${formatINR(m.netPnl, { showSign: true })}`).join(" | ") || "None"}`,
-    `RISK LIMITS: Daily Max Loss = ${formatINR(settings.maxDailyLoss)}, Max Trades/Day = ${settings.maxTradesPerDay}`,
-    `TODAY BREACHES: ${audit.todayBreaches.join(" | ") || "None"}`,
-    `RECENT TRADES:\n${recentTrades.map((t) => `  ${t.entry_date} | ${t.broker_name} | ${t.segment ?? "F&O"} | Strat: ${t.strategy ?? "-"} | Mistake: ${t.mistake_tag ?? "-"} | Margin: ${formatINR(t.margin_used)} | Gross: ${formatINR(t.gross_amount, { showSign: true })} | Chg: ${formatINR(t.charges)} | Net: ${formatINR(t.net_amount, { showSign: true })} | ${t.notes ?? ""}`).join("\n") || "  No trades yet."}`,
-    `ACTIVE STRATEGY VAULT:\n${activeVaultLines || "No active strategies"}`,
-    `DISCIPLINE RULES:\n${rules.map((r, i) => `  ${i + 1}. ${r}`).join("\n")}`,
-  ].join("\n\n");
+    `LIVE DESK (${todayIST}):`,
+    `Today: ${today.tradeCount}T, Gross ${formatINR(today.grossPnl, { showSign: true })}, Fees ${formatINR(today.totalCharges)}, Net ${formatINR(today.netAfterTax, { showSign: true })}`,
+    `Week (${weekStart}..${weekEnd}): ${weekly.tradeCount}T, Net ${formatINR(weekly.netAfterTax, { showSign: true })}, Win ${weekly.winRatePct.toFixed(0)}%`,
+    `Month (${monthPrefix}): ${monthly.tradeCount}T, Net ${formatINR(monthly.netAfterTax, { showSign: true })}, Win ${monthly.winRatePct.toFixed(0)}%`,
+    `Overall: ${overall.tradeCount}T, Gross ${formatINR(overall.grossPnl, { showSign: true })}, Brok ${formatINR(overall.brokerage)}, Tax ${formatINR(overall.govtTaxes)}, Net ${formatINR(overall.netAfterTax, { showSign: true })}, Margin ${formatINR(overall.marginUsed)}, ROM ${formatPct(overall.roiOnMarginPct)}, Win ${overall.winRatePct.toFixed(0)}%`,
+    `BROKERS: ${brokerSummary.map((b) => `${b.name}: Bal ${formatINR(b.balance)}, Net ${formatINR(b.netPnl, { showSign: true })}, Chg ${formatINR(b.totalCharges)}, ${b.tradeCount}T (${b.winRatePct.toFixed(0)}%W)`).join(" | ")}`,
+    `STRATEGIES: ${strategyPerformance.slice(0, 6).map((s) => `${s.strategy}: ${s.trades}T, ${s.winRatePct.toFixed(0)}%W, Net ${formatINR(s.netWonAfterTax, { showSign: true })}`).join(" | ") || "None"}`,
+    `EXPIRY: ${expiryComparison.map((e) => `${e.label}: ${e.trades}T, ${e.winRatePct.toFixed(0)}%W, Net ${formatINR(e.netWonAfterTaxes, { showSign: true })}`).join(" | ")}`,
+    `MISTAKES: ${mistakeCosts.map((m) => `${m.mistakeTag}: ${m.trades}T, ${formatINR(m.netPnl, { showSign: true })}`).join(" | ") || "None"}`,
+    `LIMITS: MaxLoss ${formatINR(settings.maxDailyLoss)}, MaxTrades ${settings.maxTradesPerDay} | Breaches: ${audit.todayBreaches.join("; ") || "None"}`,
+    `RECENT TRADES (${recentTrades.length}):\n${recentTrades.map((t) => `  ${t.entry_date} ${t.broker_name} ${t.segment ?? "F&O"} ${t.strategy ?? "-"} ${t.mistake_tag ?? "-"} Net ${formatINR(t.net_amount, { showSign: true })}`).join("\n") || "  None"}`,
+    `VAULT (${strategies.filter((s) => s.is_active).length} active):\n${activeVaultLines || "None"}`,
+    `RULES (${rules.length}):\n${rules.map((r, i) => `  ${i + 1}. ${r}`).join("\n")}`,
+  ].join("\n");
 
   return {
     todayIST,
@@ -698,7 +697,17 @@ const EXCLUDED_GEMINI_TERMS = [
   "robotics",
   "computer-use",
   "aqa",
+  "deep-research",
+  "thinking",
 ];
+
+function isExcludedGeminiModel(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  if (!lower.startsWith("gemini-")) return true;
+  if (EXCLUDED_GEMINI_TERMS.some((term) => lower.includes(term))) return true;
+  if (/(?:^|-)pro(?:-|$)/.test(lower)) return true;
+  return false;
+}
 
 const EXCLUDED_GROQ_TERMS = [
   "whisper",
@@ -747,30 +756,37 @@ export const clearCachedGroqModel = () =>
 
 function scoreGeminiModel(modelId: string): number {
   const lower = modelId.toLowerCase();
-  if (lower === "gemini-flash-latest") return 9800;
-  if (lower === "gemini-flash-lite-latest") return 7600;
+  if (lower === "gemini-flash-lite-latest") return 9850;
+  if (lower === "gemini-flash-latest") return 9350;
 
-  // Parse major/minor version (e.g., gemini-3.0-flash -> 3*100 + 0, gemini-2.5-flash -> 250)
   const verMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
   const major = verMatch ? Number(verMatch[1]) : 0;
   const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
-  const verScore = major * 100 + minor * 10;
+  const verScore = major * 30 + minor * 5;
 
   const isLite = lower.includes("lite");
   const isFlash = lower.includes("flash");
-  const isUnstable =
+  const isPreviewOrExp =
     lower.includes("exp") ||
     lower.includes("preview") ||
-    lower.includes("thinking");
-  const stabilityBonus = isUnstable ? 0 : 40;
+    lower.includes("latest");
+  const stabilityAdj = isPreviewOrExp ? -400 : 350;
+  const provenFastBonus =
+    (lower.startsWith("gemini-2.5-flash-lite") ||
+      lower.startsWith("gemini-2.0-flash-lite") ||
+      lower.startsWith("gemini-2.0-flash") ||
+      lower.startsWith("gemini-2.5-flash")) &&
+    !isPreviewOrExp
+      ? 350
+      : 0;
 
-  if (isFlash && !isLite) {
-    return 9000 + verScore + stabilityBonus;
+  if (isLite && isFlash) {
+    return 9400 + verScore + stabilityAdj + provenFastBonus;
   }
-  if (isFlash && isLite) {
-    return 7000 + verScore + stabilityBonus;
+  if (isFlash) {
+    return 9000 + verScore + stabilityAdj + provenFastBonus;
   }
-  return 5000 + verScore + stabilityBonus;
+  return 5000 + verScore + stabilityAdj;
 }
 
 interface GeminiListModelsResponse {
@@ -809,9 +825,8 @@ async function discoverGeminiCandidates(
     .filter((m) => {
       const methods = m.supportedGenerationMethods ?? [];
       if (!methods.includes("generateContent")) return false;
-      const id = (m.name || "").replace(/^models\//, "").toLowerCase();
-      if (!id.startsWith("gemini-")) return false;
-      return !EXCLUDED_GEMINI_TERMS.some((term) => id.includes(term));
+      const id = (m.name || "").replace(/^models\//, "").trim();
+      return id ? !isExcludedGeminiModel(id) : false;
     })
     .map((m) => (m.name || "").replace(/^models\//, "").trim())
     .filter(Boolean);
@@ -918,34 +933,55 @@ async function postGeminiGenerateContent(
   signal: AbortSignal,
 ): Promise<string> {
   const contents = [
-    ...history.slice(-8).map((m) => ({
+    ...history.slice(-6).map((m) => ({
       role: m.role === "assistant" ? "model" : "user",
       parts: [{ text: m.content }],
     })),
     { role: "user", parts: [{ text: userText }] },
   ];
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey.trim(),
+  const sendAttempt = (includeZeroThinking: boolean) => {
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.35,
+      maxOutputTokens: 450,
+    };
+    if (includeZeroThinking) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+    return fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey.trim(),
+        },
+        signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }],
+          },
+          contents,
+          generationConfig,
+        }),
       },
-      signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemPrompt }],
-        },
-        contents,
-        generationConfig: {
-          temperature: 0.35,
-          maxOutputTokens: 900,
-        },
-      }),
-    },
-  );
+    );
+  };
+
+  const tryThinkingZero = !modelId.toLowerCase().includes("gemini-2.0");
+  let res = await sendAttempt(tryThinkingZero);
+
+  if (res.status === 400 && tryThinkingZero) {
+    const errBody = await res.text().catch(() => "");
+    if (/thinking/i.test(errBody)) {
+      res = await sendAttempt(false);
+    } else {
+      throw new ProviderHttpError(
+        res.status,
+        `Gemini API HTTP ${res.status} (${modelId}): ${errBody.slice(0, 140)}`,
+      );
+    }
+  }
 
   if (!res.ok) {
     const errBody = await res.text().catch(() => "");
@@ -1209,8 +1245,8 @@ async function tryVercelChatBackend(params: {
   let clientTimedOut = false;
   const timeout = window.setTimeout(() => {
     clientTimedOut = true;
-    controller.abort(new Error("Request to /api/chat timed out after 45s"));
-  }, 45000);
+    controller.abort(new Error("Request to /api/chat timed out after 32s"));
+  }, 32000);
 
   try {
     const res = await fetch("/api/chat", {
@@ -1336,11 +1372,28 @@ export async function runArthaChatTurn(params: {
       ? "Respond in crisp, natural Indian trader Hinglish (mix of clear English trading terms + conversational Hindi like 'aaj', 'dekho', 'risk'). Use ₹ formatting cleanly."
       : "Respond in crisp, concise institutional English suitable for Indian F&O and equity traders. Use ₹ formatting cleanly.";
 
+  const isCasualGreeting =
+    /^(?:hi+|hello+|hey+|namaste|hola|yo|good\s+(?:morning|afternoon|evening)|how\s+are\s+you|thanks?|thank\s+you|ok|okay|k)\b[!?. ]*$/i.test(
+      userText.trim(),
+    ) ||
+    (userText.trim().length < 18 &&
+      !/(?:pnl|p&l|trade|audit|rule|strategy|broker|groww|upstox|angel|zerodha|lot|risk|margin|expiry|sideways|trending|volatile|tax|loss|profit|win)/i.test(
+        userText,
+      ));
+
+  const trimmedContext = isCasualGreeting
+    ? [
+        `LIVE DESK SUMMARY (${ctx.todayIST}):`,
+        `Today: ${ctx.today.tradeCount}T, Net ${formatINR(ctx.today.netAfterTax, { showSign: true })}. Overall: ${ctx.overall.tradeCount}T, Net ${formatINR(ctx.overall.netAfterTax, { showSign: true })}.`,
+        `Active Vault Setups: ${strategies.filter((s) => s.is_active).length} | Discipline Rules: ${ctx.audit.todayBreaches.length > 0 ? `${ctx.audit.todayBreaches.length} active breach(es)` : "All clear"}.`,
+      ].join("\n")
+    : ctx.contextPromptText;
+
   const systemPrompt = [
-    "You are ArthaChat, a quantitative Indian Stock Market (NIFTY, SENSEX, BANKNIFTY F&O & Equity) trading coach and rule auditor inside ArthaDesk.",
+    "You are ArthaChat, a concise Indian Stock Market (NIFTY, SENSEX, BANKNIFTY F&O & Equity) trading coach and rule auditor inside ArthaDesk.",
     languageRule,
-    "CRITICAL GUARDRAILS: Never give buy/sell calls, stock tips, target price predictions, or financial advice. Only analyze the user's real historical ledger numbers, brokerage/tax impact (₹40 round-trip + statutory taxes), lot sizing (NIFTY=65, SENSEX=20, BANKNIFTY=30), active Strategy Vault setups, and Discipline Rules. Keep answers concise, bulleted, and directly grounded in the numbers below.",
-    ctx.contextPromptText,
+    "CRITICAL GUARDRAILS: Never give buy/sell calls, stock tips, or price predictions. Analyze only the user's ledger stats, ₹40 brokerage + taxes, lot sizes (NIFTY=65, SENSEX=20, BANKNIFTY=30), active Strategy Vault setups, and Discipline Rules. Keep answers crisp and concise.",
+    trimmedContext,
   ].join("\n\n");
 
   const apiKey = getEffectiveApiKey(settings);
@@ -1408,11 +1461,11 @@ export async function runArthaChatTurn(params: {
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "Cloud LLM request failed";
-    console.warn("[ArthaChat] Falling back to Offline Quant Engine:", errMsg);
+    console.warn("[ArthaChat] Cloud AI fallback -> Offline Quant Engine:", errMsg);
     const fallback = generateOfflineQuantReply(userText, ctx, strategies, settings);
     return {
       engineUsed: "Quant Engine",
-      reply: `*(Cloud AI fallback: ${errMsg} — switched to Offline Quant Engine)*\n\n${fallback}`,
+      reply: fallback,
     };
   }
 }
