@@ -17,3 +17,9 @@ dist-ssr/
 *.log
 .DS_Store
 Thumbs.db
+
+# ML Microservice & Blockchain Artifacts
+ml-service/.venv/
+ml-service/__pycache__/
+ml-service/models/*.joblib
+blockchain/artifacts/

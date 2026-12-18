@@ -25,6 +25,10 @@ import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
 import { LotRiskCalcModal } from "./components/LotRiskCalcModal";
 import { MonthlyBoardStrip } from "./components/MonthlyBoardStrip";
+import {
+  ProofVerifyBadge,
+  PublicProofVerificationCard,
+} from "./components/ProofVerifyBadge";
 import { RiskRulesModal } from "./components/RiskRulesModal";
 import {
   SharePnlCardModal,
@@ -40,6 +44,7 @@ import {
   type WorkspaceMode,
 } from "./hooks/useTradeLedger";
 import { useBotStrategies } from "./hooks/useBotStrategies";
+import { supabase } from "./lib/supabaseClient";
 import { LandingPage } from "./pages/LandingPage";
 import type {
   BoardTimeframe,
@@ -186,6 +191,29 @@ export function App() {
   const [shareCardScope, setShareCardScope] =
     useState<ShareCardScope>("MONTH");
   const [shareFocusDate, setShareFocusDate] = useState<string | null>(null);
+  const [verifyProofId, setVerifyProofId] = useState<string | null>(() => {
+    try {
+      const id = new URLSearchParams(window.location.search).get("verify");
+      return id && id.trim() ? id.trim() : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleDismissVerify = () => {
+    setVerifyProofId(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("verify");
+      window.history.replaceState(
+        {},
+        document.title,
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    } catch {
+      // Ignore history errors
+    }
+  };
 
   const [timeframe, setTimeframe] = useState<BoardTimeframe>(() => {
     try {
@@ -258,6 +286,14 @@ export function App() {
   const enrichedEntries = useMemo(
     () => enrichLedgerEntries(brokers, entries),
     [brokers, entries],
+  );
+
+  const scopedProofEntries = useMemo(
+    () =>
+      activeFilter === "ALL"
+        ? enrichedEntries
+        : enrichedEntries.filter((e) => e.broker_name === activeFilter),
+    [enrichedEntries, activeFilter],
   );
 
   const {
@@ -452,37 +488,61 @@ export function App() {
   // Landing screen when user hasn't entered Dashboard/Auth (unless returning via logo)
   if (!user && entryStage === "LANDING") {
     return (
-      <LandingPage
-        onLaunchDashboard={handleLaunchDashboard}
-        onEnterGuestDemo={handleEnterDemo}
-      />
+      <>
+        {verifyProofId && (
+          <PublicProofVerificationCard
+            proofId={verifyProofId}
+            onDismiss={handleDismissVerify}
+          />
+        )}
+        <LandingPage
+          onLaunchDashboard={handleLaunchDashboard}
+          onEnterGuestDemo={handleEnterDemo}
+        />
+      </>
     );
   }
 
   // Full-page Login / Sign-up screen
   if (!user && entryStage === "AUTH") {
     return (
-      <AuthScreen
-        onEnterDemo={handleEnterDemo}
-        onBackToLanding={() => setEntryStage("LANDING")}
-        hasActiveDemoSession={enteredDemo}
-      />
+      <>
+        {verifyProofId && (
+          <PublicProofVerificationCard
+            proofId={verifyProofId}
+            onDismiss={handleDismissVerify}
+          />
+        )}
+        <AuthScreen
+          onEnterDemo={handleEnterDemo}
+          onBackToLanding={() => setEntryStage("LANDING")}
+          hasActiveDemoSession={enteredDemo}
+        />
+      </>
     );
   }
 
   // Also allow authenticated users to visit LandingPage if they explicitly clicked brand logo
   if (user && entryStage === "LANDING") {
     return (
-      <LandingPage
-        onLaunchDashboard={() => {
-          setWorkspaceMode("REAL");
-          setEntryStage("DASHBOARD");
-        }}
-        onEnterGuestDemo={() => {
-          setWorkspaceMode("DEMO");
-          setEntryStage("DASHBOARD");
-        }}
-      />
+      <>
+        {verifyProofId && (
+          <PublicProofVerificationCard
+            proofId={verifyProofId}
+            onDismiss={handleDismissVerify}
+          />
+        )}
+        <LandingPage
+          onLaunchDashboard={() => {
+            setWorkspaceMode("REAL");
+            setEntryStage("DASHBOARD");
+          }}
+          onEnterGuestDemo={() => {
+            setWorkspaceMode("DEMO");
+            setEntryStage("DASHBOARD");
+          }}
+        />
+      </>
     );
   }
 
@@ -523,6 +583,12 @@ export function App() {
 
   return (
     <>
+      {verifyProofId && (
+        <PublicProofVerificationCard
+          proofId={verifyProofId}
+          onDismiss={handleDismissVerify}
+        />
+      )}
       <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
         <HeaderBar
         activeFilter={activeFilter}
@@ -862,6 +928,16 @@ export function App() {
               activeFilter={activeFilter}
             />
 
+            <ProofVerifyBadge
+              entries={scopedProofEntries}
+              riskRules={riskRules}
+              todayIST={todayIST}
+              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+              isRealDeskActive={isRealDeskActive}
+              supabase={supabase}
+              userId={user?.id}
+            />
+
             <LedgerTable
               enrichedEntries={enrichedEntries}
               activeFilter={activeFilter}
@@ -906,6 +982,15 @@ export function App() {
               expiryComparison={expiryComparison}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
+            />
+            <ProofVerifyBadge
+              entries={scopedProofEntries}
+              riskRules={riskRules}
+              todayIST={todayIST}
+              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+              isRealDeskActive={isRealDeskActive}
+              supabase={supabase}
+              userId={user?.id}
             />
           </>
         )}
