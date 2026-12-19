@@ -13,6 +13,7 @@ import {
   SEGMENTS,
   STRATEGY_PRESETS,
   type BrokerFilter,
+  type BrokerName,
   type EnrichedLedgerEntry,
   type EntryType,
 } from "../types/trading";
@@ -23,6 +24,7 @@ import { BrokerBadge } from "./BrokerBadge";
 interface LedgerTableProps {
   enrichedEntries: EnrichedLedgerEntry[];
   activeFilter: BrokerFilter;
+  availableBrokers?: BrokerName[];
   lockBrokerFilter?: boolean;
   onEditEntry: (entry: EnrichedLedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
@@ -43,11 +45,13 @@ const ENTRY_BADGES: Record<EntryType, string> = {
 export function LedgerTable({
   enrichedEntries,
   activeFilter,
+  availableBrokers,
   lockBrokerFilter = false,
   onEditEntry,
   onDeleteEntry,
   onOpenTaxReport,
 }: LedgerTableProps) {
+  const dropdownBrokers = availableBrokers ?? BROKER_ORDER;
   const [search, setSearch] = useState("");
   const [brokerOverride, setBrokerOverride] = useState<string>("SYNC");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
@@ -169,10 +173,10 @@ export function LedgerTable({
               className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 dark:focus:border-emerald-500/60"
             >
               <option value="SYNC">
-                Broker: {activeFilter === "ALL" ? "All Brokers" : activeFilter}
+                Broker: {activeFilter === "ALL" ? "Combined Selected" : activeFilter}
               </option>
-              <option value="ALL">All Brokers</option>
-              {BROKER_ORDER.map((b) => (
+              <option value="ALL">Combined Selected</option>
+              {dropdownBrokers.map((b) => (
                 <option key={b} value={b}>
                   {b}
                 </option>

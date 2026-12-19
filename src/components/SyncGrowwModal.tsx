@@ -796,7 +796,11 @@ export function SyncGrowwModal({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Free P&amp;L reports, screenshots, and 10-second snapshots for Groww, Upstox, Angel One &amp; Zerodha
+                Free P&amp;L reports, screenshots, and 10-second snapshots for{" "}
+                {(brokers.length > 0
+                  ? brokers.map((b) => b.broker_name)
+                  : BROKER_ORDER
+                ).join(", ")}
               </p>
             </div>
           </div>
@@ -814,7 +818,10 @@ export function SyncGrowwModal({
         <div className="border-b border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-[#1A1F29] dark:bg-[#0E1118] sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {BROKER_ORDER.map((broker) => {
+              {(brokers.length > 0
+                ? brokers.map((b) => b.broker_name)
+                : BROKER_ORDER
+              ).map((broker) => {
                 const theme = BROKER_THEMES[broker];
                 const isSelected = selectedBroker === broker;
                 return (

@@ -3,6 +3,7 @@ import { Download, FileText, Printer, Scale, X } from "lucide-react";
 import {
   BROKER_ORDER,
   type BrokerFilter,
+  type BrokerName,
   type EnrichedLedgerEntry,
 } from "../types/trading";
 import { formatDateIN, formatINR, getTodayIST } from "../utils/formatters";
@@ -12,6 +13,7 @@ interface TaxCaReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   enrichedEntries: EnrichedLedgerEntry[];
+  availableBrokers?: BrokerName[];
   userEmail?: string | null;
 }
 
@@ -63,8 +65,10 @@ export function TaxCaReportModal({
   isOpen,
   onClose,
   enrichedEntries,
+  availableBrokers,
   userEmail,
 }: TaxCaReportModalProps) {
+  const dropdownBrokers = availableBrokers ?? BROKER_ORDER;
   const fiscalYears = useMemo(
     () => buildFiscalYears(enrichedEntries),
     [enrichedEntries],
@@ -403,8 +407,8 @@ export function TaxCaReportModal({
                 onChange={(e) => setBrokerFilter(e.target.value as BrokerFilter)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
               >
-                <option value="ALL">All Brokers Combined</option>
-                {BROKER_ORDER.map((b) => (
+                <option value="ALL">Combined Selected</option>
+                {dropdownBrokers.map((b) => (
                   <option key={b} value={b}>
                     {b}
                   </option>

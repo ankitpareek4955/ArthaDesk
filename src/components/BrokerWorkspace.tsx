@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   ListOrdered,
   Plus,
+  SlidersHorizontal,
   Zap,
 } from "lucide-react";
 import type {
@@ -61,6 +62,8 @@ interface BrokerWorkspaceProps {
   isRealDeskActive: boolean;
   supabase: SupabaseClient | null;
   userId?: string;
+  singleBrokerMode?: boolean;
+  onChangeBrokers?: () => void;
   onBackToOverview: () => void;
   onUpdateMargin: (brokerId: string, margin: number) => Promise<void>;
   onSyncBroker: (broker: BrokerName) => void;
@@ -108,6 +111,8 @@ export function BrokerWorkspace({
   isRealDeskActive,
   supabase,
   userId,
+  singleBrokerMode = false,
+  onChangeBrokers,
   onBackToOverview,
   onUpdateMargin,
   onSyncBroker,
@@ -128,11 +133,6 @@ export function BrokerWorkspace({
 
   const theme = BROKER_THEMES[brokerName];
   const tradeCount = entries.filter((e) => e.entry_type === "TRADE").length;
-  const isBrokerEmpty =
-    entries.length === 0 &&
-    brokerStat.currentBalance === 0 &&
-    brokerStat.depositedCapital === 0 &&
-    brokerStat.withdrawals === 0;
 
   const startMarginEdit = () => {
     setMarginDraft(String(brokerStat.marginUtilized));
@@ -194,14 +194,25 @@ export function BrokerWorkspace({
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={onBackToOverview}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Back to Overview</span>
-            </button>
+            {singleBrokerMode && onChangeBrokers ? (
+              <button
+                type="button"
+                onClick={onChangeBrokers}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Change Brokers</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onBackToOverview}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back to Overview</span>
+              </button>
+            )}
 
             <div className="hidden h-5 w-px bg-slate-200 dark:bg-slate-700 sm:block" />
 
@@ -291,13 +302,44 @@ export function BrokerWorkspace({
       {/* Inner Tab 1: Overview */}
       {innerTab === "OVERVIEW" && (
         <>
-          {isBrokerEmpty ? (
+          {tradeCount === 0 && entries.length === 0 ? (
             renderEmptyState(
               `No trades logged for ${brokerName} yet`,
               `Import your ${brokerName} P&L spreadsheet or screenshot, log an F&O or equity trade manually, or record starting capital to track ${brokerName} performance.`,
             )
           ) : (
             <div className="space-y-6">
+              {tradeCount === 0 && (
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none sm:flex-row sm:items-center">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      No trades logged for {brokerName} yet
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Sync a {brokerName} report or log your first trade to unlock win rate, ROI, and tilt metrics.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSyncBroker(brokerName)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
+                    >
+                      <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>Sync {brokerName}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLogTrade(brokerName)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                    >
+                      <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                      <span>+ Log Trade</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <KpiSummaryStrip
                 kpi={kpi}
                 brokerStats={[brokerStat]}
@@ -439,7 +481,7 @@ export function BrokerWorkspace({
       {/* Inner Tab 3: Analytics */}
       {innerTab === "ANALYTICS" && (
         <>
-          {tradeCount === 0 && entries.length === 0 ? (
+          {tradeCount === 0 ? (
             renderEmptyState(
               `No analytics data for ${brokerName} yet`,
               `Log or import trades under ${brokerName} to view its equity curve, segment breakdown, strategy ROI, and behavioral tilt audit.`,

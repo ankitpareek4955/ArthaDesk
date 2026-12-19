@@ -17,6 +17,7 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { ArthaChat } from "./components/ArthaChat";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
+import { BrokerPickerGate } from "./components/BrokerPickerGate";
 import { BrokerWorkspace } from "./components/BrokerWorkspace";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
 import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
@@ -172,6 +173,12 @@ export function App() {
   const [activeFilter, setActiveFilter] = useState<BrokerFilter>("ALL");
   const [selectedBroker, setSelectedBroker] = useState<BrokerName>("Groww");
   const [activeView, setActiveView] = useState<WorkspaceView>("OVERVIEW");
+  const [realConfirmedBrokers, setRealConfirmedBrokers] = useState<
+    BrokerName[]
+  >([]);
+  const [demoConfirmedBrokers, setDemoConfirmedBrokers] = useState<
+    BrokerName[]
+  >([]);
   const [calYear, setCalYear] = useState<number>(initYear);
   const [calMonth, setCalMonth] = useState<number>(initMonth - 1);
 
@@ -286,9 +293,39 @@ export function App() {
     setSyncModalOpen(true);
   };
 
+  const effectiveMode: WorkspaceMode = user ? workspaceMode : "DEMO";
+  const activeConfirmedBrokers =
+    effectiveMode === "REAL" ? realConfirmedBrokers : demoConfirmedBrokers;
+  const isGateActive = activeConfirmedBrokers.length === 0;
+
+  const allowedBrokerSet = useMemo(
+    () => new Set<BrokerName>(activeConfirmedBrokers),
+    [activeConfirmedBrokers],
+  );
+
+  const visibleBrokers = useMemo(
+    () => brokers.filter((b) => allowedBrokerSet.has(b.broker_name)),
+    [brokers, allowedBrokerSet],
+  );
+
+  const visibleBrokerIds = useMemo(
+    () => new Set(visibleBrokers.map((b) => b.id)),
+    [visibleBrokers],
+  );
+
+  const visibleEntries = useMemo(
+    () => entries.filter((e) => visibleBrokerIds.has(e.broker_id)),
+    [entries, visibleBrokerIds],
+  );
+
+  const visiblePrimaryBroker = useMemo(
+    () => visibleBrokers.find((b) => b.is_primary) ?? visibleBrokers[0],
+    [visibleBrokers],
+  );
+
   const enrichedEntries = useMemo(
-    () => enrichLedgerEntries(brokers, entries),
-    [brokers, entries],
+    () => enrichLedgerEntries(visibleBrokers, visibleEntries),
+    [visibleBrokers, visibleEntries],
   );
 
   const scopedProofEntries = useMemo(
@@ -307,15 +344,23 @@ export function App() {
   } = useMemo(
     () =>
       computeScopedBoardStats({
-        brokers,
-        entries,
+        brokers: visibleBrokers,
+        entries: visibleEntries,
         activeFilter,
         timeframe,
         calYear,
         calMonth,
         weekStartISO,
       }),
-    [brokers, entries, activeFilter, timeframe, calYear, calMonth, weekStartISO],
+    [
+      visibleBrokers,
+      visibleEntries,
+      activeFilter,
+      timeframe,
+      calYear,
+      calMonth,
+      weekStartISO,
+    ],
   );
 
   const dailyMap = useMemo(
@@ -346,8 +391,8 @@ export function App() {
   );
 
   const equityCurve = useMemo(
-    () => buildEquityCurve(brokers, enrichedEntries),
-    [brokers, enrichedEntries],
+    () => buildEquityCurve(visibleBrokers, enrichedEntries),
+    [visibleBrokers, enrichedEntries],
   );
 
   const monthlyPnl = useMemo(
@@ -383,7 +428,7 @@ export function App() {
     }
     let net = 0;
     let count = 0;
-    for (const e of entries) {
+    for (const e of visibleEntries) {
       if (e.entry_type === "TRADE" && e.entry_date === todayIST) {
         net += e.net_amount;
         count += 1;
@@ -393,7 +438,7 @@ export function App() {
       todayNetPnl: Number(net.toFixed(2)),
       todayTradeCount: count,
     };
-  }, [isRealDeskActive, entries, todayIST]);
+  }, [isRealDeskActive, visibleEntries, todayIST]);
 
   const killSwitchStatus = useMemo(() => {
     const reasons: string[] = [];
@@ -428,12 +473,18 @@ export function App() {
       // Ignore storage errors
     }
     setEnteredDemo(true);
+    setDemoConfirmedBrokers([]);
+    setActiveFilter("ALL");
+    setActiveView("OVERVIEW");
     setWorkspaceMode("DEMO");
     setEntryStage("DASHBOARD");
   };
 
   const handleLaunchDashboard = () => {
     if (user) {
+      setRealConfirmedBrokers([]);
+      setActiveFilter("ALL");
+      setActiveView("OVERVIEW");
       setWorkspaceMode("REAL");
       setEntryStage("DASHBOARD");
     } else {
@@ -442,15 +493,52 @@ export function App() {
   };
 
   const handleWorkspaceModeChange = (mode: WorkspaceMode) => {
+    setDrawerOpen(false);
+    setSyncModalOpen(false);
     if (mode === "REAL") {
       if (!user) {
         setEntryStage("AUTH");
         return;
       }
+      setRealConfirmedBrokers([]);
+      setActiveFilter("ALL");
+      setActiveView("OVERVIEW");
       setWorkspaceMode("REAL");
     } else {
+      setDemoConfirmedBrokers([]);
+      setActiveFilter("ALL");
+      setActiveView("OVERVIEW");
       setWorkspaceMode("DEMO");
     }
+  };
+
+  const handleConfirmGateBrokers = (chosen: BrokerName[]) => {
+    if (chosen.length === 0) return;
+    if (effectiveMode === "REAL") {
+      setRealConfirmedBrokers(chosen);
+    } else {
+      setDemoConfirmedBrokers(chosen);
+    }
+    setSelectedBroker(chosen[0]);
+    if (chosen.length === 1) {
+      setActiveFilter(chosen[0]);
+      setActiveView("BROKER");
+    } else {
+      setActiveFilter("ALL");
+      setActiveView("OVERVIEW");
+    }
+  };
+
+  const handleChangeBrokers = () => {
+    setDrawerOpen(false);
+    setSyncModalOpen(false);
+    if (effectiveMode === "REAL") {
+      setRealConfirmedBrokers([]);
+    } else {
+      setDemoConfirmedBrokers([]);
+    }
+    setActiveFilter("ALL");
+    setActiveView("OVERVIEW");
   };
 
   if (authLoading) {
@@ -625,14 +713,17 @@ export function App() {
       )}
       <div className="min-h-screen bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#0b0f17] dark:bg-none dark:text-slate-100">
         <HeaderBar
+        gateMode={isGateActive}
+        confirmedBrokersCount={activeConfirmedBrokers.length}
         activeView={activeView}
         onViewChange={handleViewChange}
         selectedBroker={selectedBroker}
         brokerStats={brokerStats}
         onSelectBrokerWorkspace={handleSelectBrokerWorkspace}
+        onChangeBrokers={handleChangeBrokers}
         user={user}
         isDemoMode={isDemoMode}
-        workspaceMode={user ? workspaceMode : "DEMO"}
+        workspaceMode={effectiveMode}
         onWorkspaceModeChange={handleWorkspaceModeChange}
         onOpenSyncGroww={() =>
           handleOpenSyncBroker(
@@ -640,7 +731,7 @@ export function App() {
               ? selectedBroker
               : activeFilter !== "ALL"
               ? activeFilter
-              : "Groww",
+              : activeConfirmedBrokers[0] ?? "Groww",
           )
         }
         onOpenQuickTrade={() => handleOpenQuickTrade()}
@@ -657,6 +748,13 @@ export function App() {
         isKillSwitchActive={killSwitchStatus.active}
       />
 
+      {isGateActive ? (
+        <BrokerPickerGate
+          key={effectiveMode}
+          onConfirm={handleConfirmGateBrokers}
+        />
+      ) : (
+      <>
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 pb-28 sm:px-6">
         {killSwitchStatus.active && (
           <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-rose-500/80 bg-rose-50 px-5 py-4 text-rose-900 shadow-lg shadow-rose-600/10 dark:border-rose-500/70 dark:bg-rose-950/70 dark:text-rose-100 sm:flex-row sm:items-center">
@@ -741,20 +839,23 @@ export function App() {
         {workspaceMode === "REAL" &&
           Boolean(user) &&
           !dataLoading &&
-          entries.filter((e) => e.entry_type === "TRADE").length === 0 && (
+          activeView !== "BROKER" &&
+          visibleEntries.filter((e) => e.entry_type === "TRADE").length === 0 && (
             <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-500/30 dark:bg-slate-900/75 dark:shadow-none lg:flex-row lg:items-center">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                   Welcome to Your Real Trading Desk
                 </h2>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                  Your 4 broker accounts (Groww Primary, Upstox, Angel One, Zerodha) are initialized at ₹0.00. Sync your Groww report, log a trade, or record your starting capital to begin.
+                  Selected broker{activeConfirmedBrokers.length === 1 ? "" : "s"} ({activeConfirmedBrokers.join(", ")}) initialized with 0 trades. Sync a broker report, log a trade, or record starting capital to begin.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleOpenSyncBroker("Groww")}
+                  onClick={() =>
+                    handleOpenSyncBroker(activeConfirmedBrokers[0] ?? "Groww")
+                  }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
                 >
                   <Zap className="h-3.5 w-3.5" />
@@ -785,7 +886,7 @@ export function App() {
               <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Desk Overview · All Brokers Combined
+                    Desk Overview · Combined ({activeConfirmedBrokers.join(", ")})
                   </span>
                 </div>
 
@@ -950,7 +1051,7 @@ export function App() {
               entries={scopedProofEntries}
               riskRules={riskRules}
               todayIST={todayIST}
-              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "Combined Selected" : activeFilter}`}
               isRealDeskActive={isRealDeskActive}
               supabase={supabase}
               userId={user?.id}
@@ -959,6 +1060,7 @@ export function App() {
             <LedgerTable
               enrichedEntries={enrichedEntries}
               activeFilter={activeFilter}
+              availableBrokers={activeConfirmedBrokers}
               onEditEntry={handleEditEntry}
               onDeleteEntry={deleteEntry}
               onOpenTaxReport={() => setTaxReportModalOpen(true)}
@@ -966,7 +1068,7 @@ export function App() {
           </>
         )}
 
-        {activeView === "BROKER" && (
+        {activeView === "BROKER" && brokerStats.length > 0 && (
           <BrokerWorkspace
             brokerName={selectedBroker}
             brokerStat={
@@ -998,6 +1100,8 @@ export function App() {
             isRealDeskActive={isRealDeskActive}
             supabase={supabase}
             userId={user?.id}
+            singleBrokerMode={activeConfirmedBrokers.length === 1}
+            onChangeBrokers={handleChangeBrokers}
             onBackToOverview={() => handleViewChange("OVERVIEW")}
             onUpdateMargin={updateBrokerMargin}
             onSyncBroker={handleOpenSyncBroker}
@@ -1020,6 +1124,7 @@ export function App() {
             }}
             dailyMap={dailyMap}
             activeFilter={activeFilter}
+            availableBrokers={activeConfirmedBrokers}
             onBrokerFilterChange={setActiveFilter}
             selectedDate={drawerOpen ? drawerDate : null}
             onSelectDate={handleOpenDayDrawer}
@@ -1044,7 +1149,7 @@ export function App() {
               entries={scopedProofEntries}
               riskRules={riskRules}
               todayIST={todayIST}
-              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "Combined Selected" : activeFilter}`}
               isRealDeskActive={isRealDeskActive}
               supabase={supabase}
               userId={user?.id}
@@ -1056,6 +1161,7 @@ export function App() {
           <LedgerTable
             enrichedEntries={enrichedEntries}
             activeFilter={activeFilter}
+            availableBrokers={activeConfirmedBrokers}
             onEditEntry={handleEditEntry}
             onDeleteEntry={deleteEntry}
             onOpenTaxReport={() => setTaxReportModalOpen(true)}
@@ -1068,11 +1174,13 @@ export function App() {
         date={drawerDate}
         initialTab={drawerTab}
         editingEntry={editingEntry}
-        brokers={brokers}
-        primaryBrokerId={primaryBroker?.id ?? brokers[0]?.id ?? ""}
+        brokers={visibleBrokers}
+        primaryBrokerId={
+          visiblePrimaryBroker?.id ?? visibleBrokers[0]?.id ?? primaryBroker?.id ?? ""
+        }
         defaultBrokerId={
           drawerBrokerOverride
-            ? brokers.find((b) => b.broker_name === drawerBrokerOverride)?.id
+            ? visibleBrokers.find((b) => b.broker_name === drawerBrokerOverride)?.id
             : undefined
         }
         daySummary={dailyMap.get(drawerDate)}
@@ -1091,8 +1199,8 @@ export function App() {
       <ImportBackupModal
         isOpen={importModalOpen}
         onClose={() => setImportModalOpen(false)}
-        brokers={brokers}
-        entries={entries}
+        brokers={visibleBrokers}
+        entries={visibleEntries}
         enrichedEntries={enrichedEntries}
         isDemoMode={isDemoMode}
         onBulkImport={bulkImportEntries}
@@ -1104,11 +1212,11 @@ export function App() {
       <SyncBrokersModal
         isOpen={syncModalOpen}
         onClose={() => setSyncModalOpen(false)}
-        brokers={brokers}
+        brokers={visibleBrokers}
         brokerStats={brokerStats}
         initialBroker={syncInitialBroker}
-        entries={entries}
-        workspaceMode={user ? workspaceMode : "DEMO"}
+        entries={visibleEntries}
+        workspaceMode={effectiveMode}
         vaultStrategies={botVault.activeStrategyNames}
         onBulkImport={bulkImportEntries}
         onSaveSnapshot={saveBrokerSnapshot}
@@ -1143,6 +1251,7 @@ export function App() {
         isOpen={taxReportModalOpen}
         onClose={() => setTaxReportModalOpen(false)}
         enrichedEntries={enrichedEntries}
+        availableBrokers={activeConfirmedBrokers}
         userEmail={user?.email}
       />
 
@@ -1157,13 +1266,12 @@ export function App() {
         focusDate={shareFocusDate}
         initialScope={shareCardScope}
       />
-      </div>
 
       <ArthaChat
-        workspaceMode={user ? workspaceMode : "DEMO"}
+        workspaceMode={effectiveMode}
         isDemoMode={isDemoMode}
         enrichedEntries={enrichedEntries}
-        brokers={brokers}
+        brokers={visibleBrokers}
         todayIST={todayIST}
         strategies={botVault.strategies}
         rules={botVault.rules}
@@ -1179,6 +1287,9 @@ export function App() {
         onDeleteRule={botVault.deleteRule}
         onResetDefaultRules={botVault.resetDefaultRules}
       />
+      </>
+      )}
+      </div>
     </>
   );
 }

@@ -14,6 +14,7 @@ import {
   Moon,
   Plus,
   ShieldAlert,
+  SlidersHorizontal,
   Sun,
   TrendingUp,
   Wrench,
@@ -33,11 +34,14 @@ export type WorkspaceView =
   | "LEDGER";
 
 interface HeaderBarProps {
+  gateMode?: boolean;
+  confirmedBrokersCount?: number;
   activeView: WorkspaceView;
   onViewChange: (view: WorkspaceView) => void;
   selectedBroker: BrokerName;
   brokerStats: BrokerStats[];
   onSelectBrokerWorkspace: (broker: BrokerName) => void;
+  onChangeBrokers: () => void;
   user: User | null;
   isDemoMode: boolean;
   workspaceMode: WorkspaceMode;
@@ -55,11 +59,14 @@ interface HeaderBarProps {
 }
 
 export function HeaderBar({
+  gateMode = false,
+  confirmedBrokersCount = 0,
   activeView,
   onViewChange,
   selectedBroker,
   brokerStats,
   onSelectBrokerWorkspace,
+  onChangeBrokers,
   user,
   isDemoMode,
   workspaceMode,
@@ -209,126 +216,130 @@ export function HeaderBar({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Primary Action: + Log Trade */}
-            <button
-              type="button"
-              onClick={onOpenQuickTrade}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
-            >
-              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span className="hidden sm:inline">Log Trade</span>
-              <span className="sm:hidden">Log</span>
-            </button>
-
-            {/* Sync Brokers (Subtle Outlined Button) */}
-            <button
-              type="button"
-              onClick={onOpenSyncGroww}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700 sm:px-3"
-              title="Free Multi-Broker Sync via Excel/CSV, Screenshot OCR, or 10-Second Snapshot"
-            >
-              <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span className="hidden sm:inline">Sync Brokers</span>
-              <span className="sm:hidden">Sync</span>
-            </button>
-
-            {/* Tools Dropdown Menu */}
-            <div ref={toolsRef} className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setToolsOpen((prev) => !prev);
-                  setAccountOpen(false);
-                  setBrokerMenuOpen(false);
-                }}
-                aria-expanded={toolsOpen}
-                aria-haspopup="menu"
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
-                  isKillSwitchActive
-                    ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
-                }`}
-              >
-                <Wrench className="h-3.5 w-3.5 text-slate-500 dark:text-slate-300" />
-                <span>Tools</span>
-                {isKillSwitchActive && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                )}
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
-                    toolsOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {toolsOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            {!gateMode && (
+              <>
+                {/* Primary Action: + Log Trade */}
+                <button
+                  type="button"
+                  onClick={onOpenQuickTrade}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setToolsOpen(false);
-                      onOpenCapitalModal();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                  >
-                    <ArrowDownUp className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>Deposit / Out</span>
-                  </button>
+                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <span className="hidden sm:inline">Log Trade</span>
+                  <span className="sm:hidden">Log</span>
+                </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setToolsOpen(false);
-                      onOpenLotCalc();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                  >
-                    <Calculator className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Lot &amp; Risk Calc</span>
-                  </button>
+                {/* Sync Brokers (Subtle Outlined Button) */}
+                <button
+                  type="button"
+                  onClick={onOpenSyncGroww}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700 sm:px-3"
+                  title="Free Multi-Broker Sync via Excel/CSV, Screenshot OCR, or 10-Second Snapshot"
+                >
+                  <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="hidden sm:inline">Sync Brokers</span>
+                  <span className="sm:hidden">Sync</span>
+                </button>
 
+                {/* Tools Dropdown Menu */}
+                <div ref={toolsRef} className="relative">
                   <button
                     type="button"
-                    role="menuitem"
                     onClick={() => {
-                      setToolsOpen(false);
-                      onOpenRiskRules();
+                      setToolsOpen((prev) => !prev);
+                      setAccountOpen(false);
+                      setBrokerMenuOpen(false);
                     }}
-                    className="flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                    aria-expanded={toolsOpen}
+                    aria-haspopup="menu"
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                      isKillSwitchActive
+                        ? "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
+                    }`}
                   >
-                    <span className="flex items-center gap-2.5">
-                      <ShieldAlert className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
-                      <span>Risk Rules</span>
-                    </span>
+                    <Wrench className="h-3.5 w-3.5 text-slate-500 dark:text-slate-300" />
+                    <span>Tools</span>
                     {isKillSwitchActive && (
-                      <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
-                        Breached
-                      </span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
                     )}
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                        toolsOpen ? "rotate-180" : ""
+                      }`}
+                    />
                   </button>
 
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  {toolsOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsOpen(false);
+                          onOpenCapitalModal();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <ArrowDownUp className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <span>Deposit / Out</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setToolsOpen(false);
-                      onOpenImportModal();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                  >
-                    <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                    <span>Import / Backup</span>
-                  </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsOpen(false);
+                          onOpenLotCalc();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <Calculator className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Lot &amp; Risk Calc</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsOpen(false);
+                          onOpenRiskRules();
+                        }}
+                        className="flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <ShieldAlert className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400" />
+                          <span>Risk Rules</span>
+                        </span>
+                        {isKillSwitchActive && (
+                          <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                            Breached
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsOpen(false);
+                          onOpenImportModal();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                        <span>Import / Backup</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
 
             {/* Sun / Moon Theme Toggle */}
             <button
@@ -449,219 +460,229 @@ export function HeaderBar({
           </div>
         </div>
 
-        {/* Row 2: Clean Single-Row Sub-Navigation: Desk Overview | Broker ▾ | Calendar | Analytics | Ledger */}
-        <div className="border-t border-slate-100 py-2.5 dark:border-white/5">
-          <nav className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-            {/* 1. Desk Overview */}
-            <button
-              type="button"
-              onClick={() => {
-                setBrokerMenuOpen(false);
-                onViewChange("OVERVIEW");
-              }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
-                activeView === "OVERVIEW"
-                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-              }`}
-            >
-              <LayoutGrid
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  activeView === "OVERVIEW"
-                    ? "text-emerald-400"
-                    : "text-slate-400 dark:text-slate-500"
-                }`}
-              />
-              <span className="sm:hidden">Overview</span>
-              <span className="hidden sm:inline">Desk Overview</span>
-            </button>
-
-            {/* 2. Broker ▾ Dropdown Tab */}
-            <div ref={brokerMenuRef} className="relative">
+        {/* Row 2: Shown ONLY when > 1 broker is unlocked (single broker uses BrokerWorkspace header directly) */}
+        {!gateMode && confirmedBrokersCount > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 py-2.5 dark:border-white/5">
+            <nav className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+              {/* 1. Overview */}
               <button
                 type="button"
                 onClick={() => {
-                  setBrokerMenuOpen((prev) => !prev);
-                  setToolsOpen(false);
-                  setAccountOpen(false);
+                  setBrokerMenuOpen(false);
+                  onViewChange("OVERVIEW");
                 }}
-                aria-expanded={brokerMenuOpen}
-                aria-haspopup="menu"
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
-                  activeView === "BROKER"
+                  activeView === "OVERVIEW"
                     ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
                 }`}
               >
-                {activeView === "BROKER" ? (
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${activeBrokerTheme.dotBg}`}
-                  />
-                ) : (
-                  <Briefcase className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
-                )}
-                <span>
-                  {activeView === "BROKER"
-                    ? `Broker: ${selectedBroker}`
-                    : "Broker"}
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
-                    brokerMenuOpen ? "rotate-180" : ""
+                <LayoutGrid
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    activeView === "OVERVIEW"
+                      ? "text-emerald-400"
+                      : "text-slate-400 dark:text-slate-500"
                   }`}
                 />
+                <span>Overview</span>
               </button>
 
-              {brokerMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute left-0 top-[calc(100%+8px)] z-50 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:w-80"
+              {/* 2. Broker ▾ Dropdown Tab (lists ONLY selected brokers) */}
+              <div ref={brokerMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrokerMenuOpen((prev) => !prev);
+                    setToolsOpen(false);
+                    setAccountOpen(false);
+                  }}
+                  aria-expanded={brokerMenuOpen}
+                  aria-haspopup="menu"
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                    activeView === "BROKER"
+                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                  }`}
                 >
-                  <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Select Broker Workspace
-                  </div>
+                  {activeView === "BROKER" ? (
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${activeBrokerTheme.dotBg}`}
+                    />
+                  ) : (
+                    <Briefcase className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                  )}
+                  <span>
+                    {activeView === "BROKER"
+                      ? `Broker: ${selectedBroker}`
+                      : "Broker"}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                      brokerMenuOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
 
-                  <div className="space-y-1">
-                    {brokerStats.map((s) => {
-                      const theme = BROKER_THEMES[s.broker.broker_name];
-                      const isCurrent =
-                        activeView === "BROKER" &&
-                        selectedBroker === s.broker.broker_name;
+                {brokerMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-[calc(100%+8px)] z-50 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:w-80"
+                  >
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Chosen Brokers
+                    </div>
 
-                      return (
-                        <button
-                          key={s.broker.id}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setBrokerMenuOpen(false);
-                            onSelectBrokerWorkspace(s.broker.broker_name);
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition ${
-                            isCurrent
-                              ? "bg-emerald-50 text-slate-950 dark:bg-emerald-500/15 dark:text-white"
-                              : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${theme.dotBg}`}
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-xs font-semibold">
-                                  {s.broker.broker_name}
-                                </span>
-                                {s.broker.is_primary && (
-                                  <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wider text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                                    Primary
+                    <div className="space-y-1">
+                      {brokerStats.map((s) => {
+                        const theme = BROKER_THEMES[s.broker.broker_name];
+                        const isCurrent =
+                          activeView === "BROKER" &&
+                          selectedBroker === s.broker.broker_name;
+
+                        return (
+                          <button
+                            key={s.broker.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setBrokerMenuOpen(false);
+                              onSelectBrokerWorkspace(s.broker.broker_name);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition ${
+                              isCurrent
+                                ? "bg-emerald-50 text-slate-950 dark:bg-emerald-500/15 dark:text-white"
+                                : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${theme.dotBg}`}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate text-xs font-semibold">
+                                    {s.broker.broker_name}
                                   </span>
-                                )}
-                              </div>
-                              <div className="font-num tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                                {s.tradeCount} trade
-                                {s.tradeCount === 1 ? "" : "s"} · {s.winDays}W/
-                                {s.lossDays}L
+                                  {s.broker.is_primary && (
+                                    <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wider text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                      Primary
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-num tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                                  {s.tradeCount} trade
+                                  {s.tradeCount === 1 ? "" : "s"} · {s.winDays}W/
+                                  {s.lossDays}L
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <span className="font-num tabular-nums shrink-0 text-xs font-semibold text-slate-900 dark:text-white">
-                            {formatINR(s.currentBalance)}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span className="font-num tabular-nums shrink-0 text-xs font-semibold text-slate-900 dark:text-white">
+                              {formatINR(s.currentBalance)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setBrokerMenuOpen(false);
+                          onViewChange("OVERVIEW");
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
+                      >
+                        <span>Combined Selected</span>
+                        <LayoutGrid className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+                )}
+              </div>
 
-                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setBrokerMenuOpen(false);
-                        onViewChange("OVERVIEW");
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
-                    >
-                      <span>All Brokers Overview</span>
-                      <LayoutGrid className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* 3. Calendar */}
-            <button
-              type="button"
-              onClick={() => {
-                setBrokerMenuOpen(false);
-                onViewChange("CALENDAR");
-              }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
-                activeView === "CALENDAR"
-                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-              }`}
-            >
-              <Calendar
-                className={`h-3.5 w-3.5 shrink-0 ${
+              {/* 3. Calendar */}
+              <button
+                type="button"
+                onClick={() => {
+                  setBrokerMenuOpen(false);
+                  onViewChange("CALENDAR");
+                }}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
                   activeView === "CALENDAR"
-                    ? "text-emerald-400"
-                    : "text-slate-400 dark:text-slate-500"
+                    ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
                 }`}
-              />
-              <span>Calendar</span>
-            </button>
+              >
+                <Calendar
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    activeView === "CALENDAR"
+                      ? "text-emerald-400"
+                      : "text-slate-400 dark:text-slate-500"
+                  }`}
+                />
+                <span>Calendar</span>
+              </button>
 
-            {/* 4. Analytics */}
-            <button
-              type="button"
-              onClick={() => {
-                setBrokerMenuOpen(false);
-                onViewChange("ANALYTICS");
-              }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
-                activeView === "ANALYTICS"
-                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-              }`}
-            >
-              <BarChart3
-                className={`h-3.5 w-3.5 shrink-0 ${
+              {/* 4. Analytics */}
+              <button
+                type="button"
+                onClick={() => {
+                  setBrokerMenuOpen(false);
+                  onViewChange("ANALYTICS");
+                }}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
                   activeView === "ANALYTICS"
-                    ? "text-emerald-400"
-                    : "text-slate-400 dark:text-slate-500"
+                    ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
                 }`}
-              />
-              <span>Analytics</span>
-            </button>
+              >
+                <BarChart3
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    activeView === "ANALYTICS"
+                      ? "text-emerald-400"
+                      : "text-slate-400 dark:text-slate-500"
+                  }`}
+                />
+                <span>Analytics</span>
+              </button>
 
-            {/* 5. Ledger */}
+              {/* 5. Ledger */}
+              <button
+                type="button"
+                onClick={() => {
+                  setBrokerMenuOpen(false);
+                  onViewChange("LEDGER");
+                }}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                  activeView === "LEDGER"
+                    ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                }`}
+              >
+                <ListOrdered
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    activeView === "LEDGER"
+                      ? "text-emerald-400"
+                      : "text-slate-400 dark:text-slate-500"
+                  }`}
+                />
+                <span>Ledger</span>
+              </button>
+            </nav>
+
             <button
               type="button"
-              onClick={() => {
-                setBrokerMenuOpen(false);
-                onViewChange("LEDGER");
-              }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
-                activeView === "LEDGER"
-                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-              }`}
+              onClick={onChangeBrokers}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
             >
-              <ListOrdered
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  activeView === "LEDGER"
-                    ? "text-emerald-400"
-                    : "text-slate-400 dark:text-slate-500"
-                }`}
-              />
-              <span>Ledger</span>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Change Brokers</span>
             </button>
-          </nav>
-        </div>
+          </div>
+        )}
       </div>
     </header>
   );

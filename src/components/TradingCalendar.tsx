@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Share2 } from "lucide-react";
 import {
   BROKER_ORDER,
   type BrokerFilter,
+  type BrokerName,
   type DailyCellSummary,
 } from "../types/trading";
 import { formatINR, getTodayIST } from "../utils/formatters";
@@ -14,6 +15,7 @@ interface TradingCalendarProps {
   onMonthChange: (year: number, month: number) => void;
   dailyMap: Map<string, DailyCellSummary>;
   activeFilter: BrokerFilter;
+  availableBrokers?: BrokerName[];
   onBrokerFilterChange?: (filter: BrokerFilter) => void;
   selectedDate: string | null;
   onSelectDate: (isoDate: string) => void;
@@ -36,11 +38,13 @@ export function TradingCalendar({
   onMonthChange,
   dailyMap,
   activeFilter,
+  availableBrokers,
   onBrokerFilterChange,
   selectedDate,
   onSelectDate,
   onSharePnlCard,
 }: TradingCalendarProps) {
+  const dropdownBrokers = availableBrokers ?? BROKER_ORDER;
   const todayIST = getTodayIST();
 
   const { cells, monthLabel, monthNetPnl, monthTradeDays, monthWinDays } =
@@ -117,8 +121,8 @@ export function TradingCalendar({
               aria-label="Filter calendar by broker"
               className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200"
             >
-              <option value="ALL">Broker: All Brokers</option>
-              {BROKER_ORDER.map((b) => (
+              <option value="ALL">Broker: Combined Selected</option>
+              {dropdownBrokers.map((b) => (
                 <option key={b} value={b}>
                   Broker: {b}
                 </option>

@@ -14,16 +14,15 @@ import {
 } from "recharts";
 import { Layers } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
-import {
-  BROKER_ORDER,
-  type BrokerFilter,
-  type BrokerStats,
-  type EquityCurvePoint,
-  type ExpiryComparisonBucket,
-  type MistakeCostPoint,
-  type MonthlyPnlPoint,
-  type SegmentContributionPoint,
-  type StrategyPerformancePoint,
+import type {
+  BrokerFilter,
+  BrokerStats,
+  EquityCurvePoint,
+  ExpiryComparisonBucket,
+  MistakeCostPoint,
+  MonthlyPnlPoint,
+  SegmentContributionPoint,
+  StrategyPerformancePoint,
 } from "../types/trading";
 import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
 
@@ -95,10 +94,10 @@ export function AnalyticsCharts({
             aria-label="Filter analytics by broker"
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <option value="ALL">Broker: All Brokers</option>
-            {BROKER_ORDER.map((b) => (
-              <option key={b} value={b}>
-                Broker: {b}
+            <option value="ALL">Broker: Combined Selected</option>
+            {brokerStats.map((b) => (
+              <option key={b.broker.id} value={b.broker.broker_name}>
+                Broker: {b.broker.broker_name}
               </option>
             ))}
           </select>
@@ -179,41 +178,22 @@ export function AnalyticsCharts({
                     strokeWidth={2.25}
                     fill="url(#combinedGrad)"
                   />
-                  {showBrokerOverlays && (
-                    <>
-                      <Line
-                        type="monotone"
-                        dataKey="Groww"
-                        stroke={BROKER_THEMES.Groww.hex}
-                        strokeWidth={1.6}
-                        dot={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="Upstox"
-                        stroke={BROKER_THEMES.Upstox.hex}
-                        strokeWidth={1.4}
-                        dot={false}
-                        strokeDasharray="4 3"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="Angel One"
-                        stroke={BROKER_THEMES["Angel One"].hex}
-                        strokeWidth={1.4}
-                        dot={false}
-                        strokeDasharray="4 3"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="Zerodha"
-                        stroke={BROKER_THEMES.Zerodha.hex}
-                        strokeWidth={1.4}
-                        dot={false}
-                        strokeDasharray="4 3"
-                      />
-                    </>
-                  )}
+                  {showBrokerOverlays &&
+                    brokerStats.map((b, idx) => {
+                      const bName = b.broker.broker_name;
+                      const theme = BROKER_THEMES[bName];
+                      return (
+                        <Line
+                          key={b.broker.id}
+                          type="monotone"
+                          dataKey={bName}
+                          stroke={theme.hex}
+                          strokeWidth={idx === 0 ? 1.6 : 1.4}
+                          dot={false}
+                          strokeDasharray={idx === 0 ? undefined : "4 3"}
+                        />
+                      );
+                    })}
                 </ComposedChart>
               </ResponsiveContainer>
             )}
