@@ -95,33 +95,33 @@ export function TradingCalendar({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
       {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-slate-100 pb-3.5 dark:border-[#1A1F29] sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2.5">
-          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white sm:text-base">
             {monthLabel}
           </h2>
-          <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-300">
+          <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
             {activeFilter === "ALL" ? "All Brokers" : activeFilter}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs dark:border-[#1C212C] dark:bg-[#0B0E14]">
-            <span className="text-slate-500">Month Net</span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950/60">
+            <span className="text-slate-500 dark:text-slate-400">Month Net</span>
             <span
-              className={`font-num font-semibold ${
+              className={`font-num tabular-nums font-semibold ${
                 monthNetPnl > 0
-                  ? "text-emerald-600 dark:text-[#00D09C]"
+                  ? "text-emerald-600 dark:text-emerald-400"
                   : monthNetPnl < 0
-                  ? "text-red-600 dark:text-red-400"
+                  ? "text-rose-600 dark:text-rose-400"
                   : "text-slate-600 dark:text-slate-300"
               }`}
             >
               {formatINR(monthNetPnl, { showSign: true })}
             </span>
-            <span className="font-num text-[11px] text-slate-500">
+            <span className="font-num tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
               ({monthWinDays}/{monthTradeDays}W)
             </span>
           </div>
@@ -130,7 +130,7 @@ export function TradingCalendar({
             <button
               type="button"
               onClick={onSharePnlCard}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Share P&amp;L Card</span>
@@ -139,21 +139,24 @@ export function TradingCalendar({
 
           <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={handlePrev}
-              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#1E2430] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648] dark:hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
               aria-label="Previous Month"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
             <button
+              type="button"
               onClick={handleToday}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#1E2430] dark:bg-[#0B0E14] dark:text-slate-300 dark:hover:border-[#2E3648] dark:hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               Today
             </button>
             <button
+              type="button"
               onClick={handleNext}
-              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#1E2430] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648] dark:hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
               aria-label="Next Month"
             >
               <ChevronRight className="h-3.5 w-3.5" />
@@ -163,7 +166,7 @@ export function TradingCalendar({
       </div>
 
       {/* Compact Legend */}
-      <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+      <div className="mt-3.5 flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-sm bg-emerald-500 dark:bg-[#00D09C]" />
           Profit

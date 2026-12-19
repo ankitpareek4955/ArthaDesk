@@ -33,21 +33,21 @@ const BROKER_CHOICES: {
     name: "Groww",
     dotColor: "#00D09C",
     activeBorder: "border-emerald-500/70 dark:border-[#00D09C]/70",
-    activeBg: "bg-emerald-50 dark:bg-[#00D09C]/12",
+    activeBg: "bg-emerald-50 dark:bg-[#00D09C]/15",
     activeText: "text-emerald-800 dark:text-[#6EE7C8]",
   },
   {
     name: "Upstox",
     dotColor: "#8B5CF6",
     activeBorder: "border-purple-500/70 dark:border-purple-400/70",
-    activeBg: "bg-purple-50 dark:bg-purple-500/12",
+    activeBg: "bg-purple-50 dark:bg-purple-500/15",
     activeText: "text-purple-800 dark:text-purple-200",
   },
   {
     name: "Angel One",
     dotColor: "#F97316",
     activeBorder: "border-orange-500/70 dark:border-orange-400/70",
-    activeBg: "bg-orange-50 dark:bg-orange-500/12",
+    activeBg: "bg-orange-50 dark:bg-orange-500/15",
     activeText: "text-orange-800 dark:text-orange-200",
   },
   {
@@ -434,7 +434,7 @@ export function AuthScreen({
                 </p>
               </div>
               <div className="text-right">
-                <span className="inline-flex items-center rounded-md bg-[#00D09C]/12 px-2 py-0.5 font-num text-xs font-semibold text-[#00D09C]">
+                <span className="inline-flex items-center rounded-md bg-[#00D09C]/15 px-2 py-0.5 font-num text-xs font-semibold text-[#00D09C]">
                   +14.13% ROI
                 </span>
                 <p className="mt-1 font-num text-[11px] text-slate-400">

@@ -249,7 +249,7 @@ export function ImportBackupModal({
                           onClick={() => setSecondaryBroker(b)}
                           className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                             secondaryBroker === b
-                              ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/12 dark:text-[#00D09C]"
+                              ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
                               : "border-slate-200 bg-white text-slate-600 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-400"
                           }`}
                         >
@@ -412,7 +412,7 @@ export function ImportBackupModal({
                   <button
                     type="button"
                     onClick={handleExportCSV}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/12 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/15 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download CSV
@@ -508,7 +508,7 @@ export function ImportBackupModal({
                       onResetDemo();
                       onClose();
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-200 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-200 dark:hover:bg-amber-500/20"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-200 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/20"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reset Demo

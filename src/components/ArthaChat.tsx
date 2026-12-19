@@ -191,11 +191,11 @@ const REGIME_BADGE: Record<MarketRegime, string> = {
   Trending:
     "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]",
   Sideways:
-    "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300",
+    "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/15 dark:text-indigo-300",
   Volatile:
-    "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/35 dark:bg-orange-500/12 dark:text-orange-300",
+    "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/35 dark:bg-orange-500/15 dark:text-orange-300",
   "Expiry Day":
-    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300",
+    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300",
 };
 
 export function ArthaChat({

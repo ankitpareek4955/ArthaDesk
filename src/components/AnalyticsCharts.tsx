@@ -77,10 +77,10 @@ export function AnalyticsCharts({
   const primaryEmerald = isDark ? "#00D09C" : "#059669";
 
   return (
-    <section className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
+    <section className="space-y-5">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         {/* Combined Equity Curve (7 cols) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 xl:col-span-7">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none xl:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -194,7 +194,7 @@ export function AnalyticsCharts({
         </div>
 
         {/* Monthly P&L Bar Chart (5 cols) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 xl:col-span-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none xl:col-span-5">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -255,13 +255,13 @@ export function AnalyticsCharts({
       </div>
 
       {/* Segment & Broker Contribution */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-7">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none lg:col-span-7">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Segment Contribution
             </h3>
-            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+            <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
               {activeFilter === "ALL" ? "Combined" : activeFilter}
             </span>
           </div>
@@ -327,7 +327,7 @@ export function AnalyticsCharts({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none lg:col-span-5">
           <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
             Broker Net P&amp;L Share
           </h3>
@@ -389,17 +389,17 @@ export function AnalyticsCharts({
       </div>
 
       {/* Strategy Performance Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#1A1F29]">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/10">
           <div>
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Strategy Performance (After Taxes)
             </h3>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Trades, win rate, deployed margin, net won after taxes, and ROI % by strategy
             </p>
           </div>
-          <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+          <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
             {activeFilter === "ALL" ? "Combined" : activeFilter}
           </span>
         </div>
@@ -431,7 +431,7 @@ export function AnalyticsCharts({
                       className="transition hover:bg-slate-50 dark:hover:bg-[#141822]"
                     >
                       <td className="py-2.5 pr-3">
-                        <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/12 dark:text-indigo-300">
+                        <span className="inline-block rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
                           {st.strategy}
                         </span>
                       </td>
@@ -482,19 +482,19 @@ export function AnalyticsCharts({
       </div>
 
       {/* Cost of Mistakes & Expiry Day vs Normal Day Analytics */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
         {/* Cost of Mistakes Card */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-[#1A1F29]">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/10">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                 Cost of Mistakes &amp; Discipline
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Sorted by biggest rupee leak first · tag trades to spot behavioral leaks
               </p>
             </div>
-            <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-[#232936] dark:bg-[#151922] dark:text-slate-400">
+            <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
               {activeFilter === "ALL" ? "Combined" : activeFilter}
             </span>
           </div>
@@ -570,8 +570,8 @@ export function AnalyticsCharts({
         </div>
 
         {/* Expiry Day vs Normal Day Comparison Card */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5 lg:col-span-5">
-          <div className="border-b border-slate-100 pb-3 dark:border-[#1A1F29]">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none lg:col-span-5">
+          <div className="border-b border-slate-100 pb-3 dark:border-white/10">
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Expiry vs. Non-Expiry Performance
             </h3>

@@ -17,9 +17,9 @@ export function WeeklyBoardPanel({
   const isNetProfit = summary.weeklyNetPnl >= 0;
 
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
       {/* Weekly Summary Header */}
-      <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-3.5 dark:border-[#1A1F29] lg:flex-row lg:items-center">
+      <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-3.5 dark:border-white/10 lg:flex-row lg:items-center">
         <div className="flex items-center gap-2.5">
           <CalendarDays className="h-4 w-4 text-emerald-600 dark:text-[#00D09C]" />
           <div>
@@ -165,7 +165,7 @@ export function WeeklyBoardPanel({
                       {day.tradeCount} trade{day.tradeCount === 1 ? "" : "s"}
                     </span>
                     {day.topStrategy && (
-                      <span className="truncate rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/12 dark:text-indigo-300">
+                      <span className="truncate rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
                         {day.topStrategy}
                       </span>
                     )}

@@ -625,7 +625,7 @@ export function DayDetailDrawer({
                         ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-500"
                         : isListening
                         ? "animate-pulse border border-red-400 bg-red-600 text-white shadow-[0_0_16px_rgba(239,68,68,0.45)]"
-                        : "border border-emerald-300 bg-emerald-50 text-emerald-700 shadow-[0_0_14px_rgba(16,185,129,0.2)] hover:bg-emerald-100 dark:border-[#00D09C]/45 dark:bg-[#00D09C]/12 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                        : "border border-emerald-300 bg-emerald-50 text-emerald-700 shadow-[0_0_14px_rgba(16,185,129,0.2)] hover:bg-emerald-100 dark:border-[#00D09C]/45 dark:bg-[#00D09C]/15 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
                     }`}
                   >
                     {isListening ? (
@@ -670,7 +670,7 @@ export function DayDetailDrawer({
                       onClick={() => setBrokerId(b.id)}
                       className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
                         brokerId === b.id
-                          ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/12 dark:text-[#00D09C]"
+                          ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
                           : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648]"
                       }`}
                     >
@@ -1019,7 +1019,7 @@ export function DayDetailDrawer({
                       onClick={() => setBrokerId(b.id)}
                       className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
                         brokerId === b.id
-                          ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/18 dark:text-indigo-200"
+                          ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200"
                           : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648]"
                       }`}
                     >
@@ -1036,7 +1036,7 @@ export function DayDetailDrawer({
                   onClick={() => setCapitalType("DEPOSIT")}
                   className={`rounded-lg border py-2 text-xs font-semibold transition ${
                     capitalType === "DEPOSIT"
-                      ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/18 dark:text-indigo-200"
+                      ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200"
                       : "border-slate-200 bg-white text-slate-600 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-400"
                   }`}
                 >
@@ -1047,7 +1047,7 @@ export function DayDetailDrawer({
                   onClick={() => setCapitalType("WITHDRAWAL")}
                   className={`rounded-lg border py-2 text-xs font-semibold transition ${
                     capitalType === "WITHDRAWAL"
-                      ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/18 dark:text-indigo-200"
+                      ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200"
                       : "border-slate-200 bg-white text-slate-600 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-400"
                   }`}
                 >

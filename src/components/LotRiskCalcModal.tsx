@@ -134,7 +134,7 @@ export function LotRiskCalcModal({
                     onClick={() => setIndexKey(key)}
                     className={`rounded-xl border px-3 py-2 text-left transition ${
                       active
-                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/12 dark:text-[#00D09C]"
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
                         : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-[#1E2430] dark:bg-[#10131A] dark:text-slate-300"
                     }`}
                   >

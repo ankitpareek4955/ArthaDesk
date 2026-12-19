@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Edit3, Zap } from "lucide-react";
 import type { BrokerFilter, BrokerName, BrokerStats } from "../types/trading";
 import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
@@ -21,57 +21,72 @@ export function BrokerMatrix({
   onSyncBroker,
   periodBadgeLabel,
 }: BrokerMatrixProps) {
-  const growwStats = stats.find((s) => s.broker.broker_name === "Groww");
+  // Show the focused single-broker strip ONLY when an individual broker is filtered
+  const focusedBrokerStats =
+    activeFilter !== "ALL"
+      ? stats.find((s) => s.broker.broker_name === activeFilter) ?? null
+      : null;
+
   const [editingMargin, setEditingMargin] = useState(false);
   const [marginDraft, setMarginDraft] = useState("");
 
+  useEffect(() => {
+    setEditingMargin(false);
+  }, [activeFilter]);
+
   const startMarginEdit = () => {
-    if (!growwStats) return;
-    setMarginDraft(String(growwStats.marginUtilized));
+    if (!focusedBrokerStats) return;
+    setMarginDraft(String(focusedBrokerStats.marginUtilized));
     setEditingMargin(true);
   };
 
   const saveMarginEdit = async () => {
-    if (!growwStats) return;
+    if (!focusedBrokerStats) return;
     const val = Number(marginDraft);
     if (Number.isFinite(val) && val >= 0) {
-      await onUpdateMargin(growwStats.broker.id, val);
+      await onUpdateMargin(focusedBrokerStats.broker.id, val);
     }
     setEditingMargin(false);
   };
 
   return (
-    <section className="space-y-3">
-      {/* Primary Groww Desk Strip */}
-      {growwStats && (
-        <div className="flex flex-col justify-between gap-4 rounded-xl border border-emerald-200 bg-emerald-50/50 px-4 py-3.5 dark:border-[#00D09C]/30 dark:bg-[#0E1517] lg:flex-row lg:items-center">
+    <section className="space-y-4">
+      {/* Detailed Single-Broker Focus Strip (Hidden in All Brokers mode to prevent duplication) */}
+      {focusedBrokerStats && (
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 px-5 py-4 dark:border-emerald-500/30 dark:bg-slate-900/90 lg:flex-row lg:items-center">
           <div className="flex items-center gap-3">
-            <BrokerBadge broker="Groww" showPrimaryTag size="md" />
-            <div className="h-4 w-px bg-emerald-200 dark:bg-[#1E2A28]" />
-            <span className="text-xs text-slate-600 dark:text-slate-400">
-              {growwStats.tradeCount} executed entries · {growwStats.winRatePct.toFixed(0)}% win days
+            <BrokerBadge
+              broker={focusedBrokerStats.broker.broker_name}
+              showPrimaryTag={focusedBrokerStats.broker.is_primary}
+              size="md"
+            />
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              {focusedBrokerStats.tradeCount} executed entries ·{" "}
+              {focusedBrokerStats.winRatePct.toFixed(0)}% win days
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:gap-8">
             <div>
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
-                Groww Balance
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {focusedBrokerStats.broker.broker_name} Balance
               </p>
-              <p className="font-num mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
-                {formatINR(growwStats.currentBalance)}
+              <p className="font-num tabular-nums mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">
+                {formatINR(focusedBrokerStats.currentBalance)}
               </p>
             </div>
 
             <div>
-              <div className="flex items-center gap-1">
-                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              <div className="flex items-center gap-1.5">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Margin Used
                 </p>
                 {!editingMargin && (
                   <button
+                    type="button"
                     onClick={startMarginEdit}
-                    className="text-slate-400 hover:text-emerald-600 dark:text-slate-500 dark:hover:text-[#00D09C]"
+                    className="text-slate-400 transition hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-300"
                     title="Edit margin utilized"
                   >
                     <Edit3 className="h-3 w-3" />
@@ -79,50 +94,51 @@ export function BrokerMatrix({
                 )}
               </div>
               {editingMargin ? (
-                <div className="mt-0.5 flex items-center gap-1">
+                <div className="mt-1 flex items-center gap-1">
                   <input
                     type="number"
                     value={marginDraft}
                     onChange={(e) => setMarginDraft(e.target.value)}
-                    className="font-num w-24 rounded border border-emerald-400 bg-white px-1.5 py-0.5 text-xs text-slate-900 focus:outline-none dark:border-[#00D09C]/50 dark:bg-[#090B0F] dark:text-white"
+                    className="font-num w-24 rounded-md border border-emerald-400 bg-white px-2 py-0.5 text-xs text-slate-900 focus:outline-none dark:border-emerald-500/50 dark:bg-slate-950 dark:text-white"
                   />
                   <button
+                    type="button"
                     onClick={saveMarginEdit}
-                    className="rounded bg-emerald-600 p-1 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
+                    className="rounded-md bg-emerald-600 p-1 text-white dark:bg-emerald-500 dark:text-slate-950"
                   >
                     <Check className="h-3 w-3" />
                   </button>
                 </div>
               ) : (
-                <p className="font-num mt-0.5 text-sm font-semibold text-amber-700 dark:text-amber-300">
-                  {formatINR(growwStats.marginUtilized)}
+                <p className="font-num tabular-nums mt-0.5 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                  {formatINR(focusedBrokerStats.marginUtilized)}
                 </p>
               )}
             </div>
 
             <div>
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Available Cash
               </p>
-              <p className="font-num mt-0.5 text-sm font-semibold text-emerald-700 dark:text-[#00D09C]">
-                {formatINR(growwStats.availableCash)}
+              <p className="font-num tabular-nums mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                {formatINR(focusedBrokerStats.availableCash)}
               </p>
             </div>
 
             <div>
-              <p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Today&apos;s P&amp;L
               </p>
               <p
-                className={`font-num mt-0.5 text-sm font-semibold ${
-                  growwStats.todayNetPnl > 0
-                    ? "text-emerald-600 dark:text-[#00D09C]"
-                    : growwStats.todayNetPnl < 0
-                    ? "text-red-600 dark:text-red-400"
+                className={`font-num tabular-nums mt-0.5 text-sm font-semibold ${
+                  focusedBrokerStats.todayNetPnl > 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : focusedBrokerStats.todayNetPnl < 0
+                    ? "text-rose-600 dark:text-rose-400"
                     : "text-slate-600 dark:text-slate-300"
                 }`}
               >
-                {formatINR(growwStats.todayNetPnl, { showSign: true })}
+                {formatINR(focusedBrokerStats.todayNetPnl, { showSign: true })}
               </p>
             </div>
           </div>
@@ -130,11 +146,16 @@ export function BrokerMatrix({
       )}
 
       {/* 4 Broker Matrix Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((s) => {
           const theme = BROKER_THEMES[s.broker.broker_name];
           const isSelected = activeFilter === s.broker.broker_name;
           const isPnlPositive = s.netPnl >= 0;
+          const isZeroActivity =
+            s.tradeCount === 0 &&
+            s.currentBalance === 0 &&
+            s.depositedCapital === 0 &&
+            s.withdrawals === 0;
 
           return (
             <div
@@ -142,10 +163,12 @@ export function BrokerMatrix({
               onClick={() =>
                 onSelectBroker(isSelected ? "ALL" : s.broker.broker_name)
               }
-              className={`cursor-pointer rounded-xl border bg-white p-4 shadow-sm transition hover:bg-slate-50 dark:bg-[#10131A] dark:shadow-none dark:hover:bg-[#141821] ${
+              className={`cursor-pointer rounded-2xl border p-5 shadow-sm transition dark:shadow-none ${
                 isSelected
-                  ? "border-slate-900 ring-1 ring-slate-900/20 dark:border-white/40 dark:ring-white/25"
-                  : theme.cardRing
+                  ? "border-slate-900 bg-white ring-1 ring-slate-900/15 dark:border-emerald-400/50 dark:bg-slate-900 dark:ring-emerald-400/20"
+                  : isZeroActivity
+                  ? "border-slate-200/80 bg-white/80 hover:border-slate-300 hover:bg-white dark:border-white/10 dark:bg-slate-900/50 dark:hover:bg-slate-900/75"
+                  : `bg-white hover:bg-slate-50/70 dark:bg-slate-900/75 dark:hover:bg-slate-900 ${theme.cardRing}`
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -162,17 +185,19 @@ export function BrokerMatrix({
                         onSyncBroker(s.broker.broker_name);
                       }}
                       title={`Sync ${s.broker.broker_name} (Free Report, Screenshot OCR, or 10s Snapshot)`}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition hover:brightness-110 ${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
                     >
-                      <Zap className="h-2.5 w-2.5" />
+                      <Zap className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                       <span>Sync</span>
                     </button>
                   )}
                   <span
-                    className={`font-num text-xs font-semibold ${
-                      isPnlPositive
-                        ? "text-emerald-600 dark:text-[#00D09C]"
-                        : "text-red-600 dark:text-red-400"
+                    className={`font-num tabular-nums text-xs font-semibold ${
+                      isZeroActivity
+                        ? "text-slate-400 dark:text-slate-400"
+                        : isPnlPositive
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
                     }`}
                   >
                     {formatPct(s.roiPct)}
@@ -180,42 +205,60 @@ export function BrokerMatrix({
                 </div>
               </div>
 
-              <div className="mt-3 flex items-baseline justify-between">
-                <p className="font-num text-xl font-semibold text-slate-900 dark:text-white">
+              <div className="mt-4 flex items-baseline justify-between gap-2">
+                <p
+                  className={`font-num tabular-nums text-xl font-semibold tracking-tight ${
+                    isZeroActivity
+                      ? "text-slate-500 dark:text-slate-400"
+                      : "text-slate-900 dark:text-white"
+                  }`}
+                >
                   {formatINR(s.currentBalance)}
                 </p>
-                <span className="font-num text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-num tabular-nums text-xs text-slate-500 dark:text-slate-400">
                   {s.winRatePct.toFixed(0)}% ({s.winDays}W/{s.lossDays}L)
                 </span>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-y-1.5 border-t border-slate-100 pt-2.5 text-[11px] dark:border-[#1A1F29]">
-                <span className="text-slate-500">Capital In / Out</span>
-                <span className="font-num text-right text-slate-700 dark:text-slate-300">
+              <div className="mt-4 grid grid-cols-2 gap-y-2 border-t border-slate-100 pt-3 text-xs dark:border-white/10">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Capital In / Out
+                </span>
+                <span className="font-num tabular-nums text-right text-slate-700 dark:text-slate-200">
                   {formatINR(s.depositedCapital, { compact: true })} /{" "}
                   {formatINR(s.withdrawals, { compact: true })}
                 </span>
 
-                <span className="text-slate-500">
+                <span className="text-slate-500 dark:text-slate-400">
                   Net Realized P&amp;L
                   {periodBadgeLabel && periodBadgeLabel !== "ALL TIME" ? (
-                    <span className="ml-1 font-num text-[9px] uppercase text-slate-400">
+                    <span className="ml-1 font-num text-[10px] uppercase text-slate-400 dark:text-slate-400">
                       ({periodBadgeLabel})
                     </span>
                   ) : null}
                 </span>
                 <span
-                  className={`font-num text-right font-semibold ${
-                    isPnlPositive
-                      ? "text-emerald-600 dark:text-[#00D09C]"
-                      : "text-red-600 dark:text-red-400"
+                  className={`font-num tabular-nums text-right font-semibold ${
+                    isZeroActivity
+                      ? "text-slate-500 dark:text-slate-400"
+                      : isPnlPositive
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
                   }`}
                 >
                   {formatINR(s.netPnl, { showSign: true })}
                 </span>
 
-                <span className="text-slate-500">Charges Paid</span>
-                <span className="font-num text-right text-amber-700 dark:text-amber-300/90">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Charges Paid
+                </span>
+                <span
+                  className={`font-num tabular-nums text-right ${
+                    isZeroActivity
+                      ? "text-slate-500 dark:text-slate-400"
+                      : "text-amber-700 dark:text-amber-300"
+                  }`}
+                >
                   -{formatINR(s.totalCharges)}
                 </span>
               </div>

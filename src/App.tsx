@@ -9,7 +9,6 @@ import {
   Eye,
   Info,
   Plus,
-  Share2,
   ShieldAlert,
   X,
   Zap,
@@ -589,7 +588,7 @@ export function App() {
           onDismiss={handleDismissVerify}
         />
       )}
-      <div className="min-h-screen bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A] transition-colors duration-200 dark:bg-[#090B0F] dark:bg-none dark:text-[#E6E9EF]">
+      <div className="min-h-screen bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#0b0f17] dark:bg-none dark:text-slate-100">
         <HeaderBar
         activeFilter={activeFilter}
         onFilterChange={setActiveFilter}
@@ -616,9 +615,9 @@ export function App() {
         isKillSwitchActive={killSwitchStatus.active}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 pb-24 sm:px-6">
         {killSwitchStatus.active && (
-          <div className="flex flex-col justify-between gap-3 rounded-xl border-2 border-red-500/80 bg-red-600/12 px-4 py-3.5 text-red-900 shadow-lg shadow-red-600/10 dark:border-red-500/70 dark:bg-red-950/60 dark:text-red-100 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-rose-500/80 bg-rose-50 px-5 py-4 text-rose-900 shadow-lg shadow-rose-600/10 dark:border-rose-500/70 dark:bg-rose-950/70 dark:text-rose-100 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
               <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white">
                 <AlertOctagon className="h-4 w-4" />
@@ -701,7 +700,7 @@ export function App() {
           Boolean(user) &&
           !dataLoading &&
           entries.filter((e) => e.entry_type === "TRADE").length === 0 && (
-            <div className="flex flex-col justify-between gap-4 rounded-xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-[#00D09C]/30 dark:bg-[#10131A] dark:shadow-none lg:flex-row lg:items-center">
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-500/30 dark:bg-slate-900/75 dark:shadow-none lg:flex-row lg:items-center">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                   Welcome to Your Real Trading Desk
@@ -714,15 +713,15 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => handleOpenSyncBroker("Groww")}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-[#00D09C] dark:text-[#06120E] dark:hover:bg-[#19DFAD]"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
                 >
                   <Zap className="h-3.5 w-3.5" />
-                  <span>Sync Brokers (Free)</span>
+                  <span>Sync Brokers</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenQuickTrade}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-[#242B3A] dark:bg-[#161B24] dark:text-slate-100 dark:hover:bg-[#1E2430]"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Log Trade</span>
@@ -730,7 +729,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleOpenCapitalModal}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
                 >
                   <ArrowDownUp className="h-3.5 w-3.5" />
                   <span>Add Initial Capital (Deposit/Out)</span>
@@ -740,7 +739,7 @@ export function App() {
           )}
 
         {activeView !== "LEDGER" && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {activeView === "OVERVIEW" && (
               <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
                 <div className="flex flex-wrap items-center gap-2">
@@ -754,7 +753,7 @@ export function App() {
 
                 {/* Timeframe Board Switcher (Overall | Monthly | Weekly) + Inline Period Navigator */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-[#1E2430] dark:bg-[#0D1017]">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-slate-900">
                     {(
                       [
                         { id: "overall", label: "Overall" },
@@ -768,8 +767,8 @@ export function App() {
                         onClick={() => handleTimeframeChange(opt.id)}
                         className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
                           timeframe === opt.id
-                            ? "bg-white text-slate-900 shadow-sm dark:bg-[#181D27] dark:text-[#00D09C]"
-                            : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                            ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-emerald-300"
+                            : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                         }`}
                       >
                         {opt.label}
@@ -778,22 +777,22 @@ export function App() {
                   </div>
 
                   {timeframe === "monthly" && (
-                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs dark:border-[#1E2430] dark:bg-[#10131A]">
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-800 dark:bg-slate-900">
                       <button
                         type="button"
                         onClick={() => handleStepMonth(-1)}
-                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                         aria-label="Previous Month"
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
                       </button>
-                      <span className="font-num min-w-[110px] text-center font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="font-num tabular-nums min-w-[110px] text-center font-semibold text-slate-800 dark:text-slate-200">
                         {monthRangeInfo.label}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleStepMonth(1)}
-                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                         aria-label="Next Month"
                       >
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -801,7 +800,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={handleResetToCurrentMonth}
-                        className="ml-0.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:text-slate-900 dark:border-[#242B3A] dark:bg-[#151A24] dark:text-slate-300 dark:hover:text-white"
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       >
                         This Month
                       </button>
@@ -809,18 +808,18 @@ export function App() {
                   )}
 
                   {timeframe === "weekly" && (
-                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs dark:border-[#1E2430] dark:bg-[#10131A]">
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-800 dark:bg-slate-900">
                       <button
                         type="button"
                         onClick={() =>
                           setWeekStartISO((prev) => addDaysISO(prev, -7))
                         }
-                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                         aria-label="Previous Week"
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
                       </button>
-                      <span className="font-num min-w-[138px] text-center font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="font-num tabular-nums min-w-[138px] text-center font-semibold text-slate-800 dark:text-slate-200">
                         {formatWeekRangeLabel(weekStartISO)}
                       </span>
                       <button
@@ -828,7 +827,7 @@ export function App() {
                         onClick={() =>
                           setWeekStartISO((prev) => addDaysISO(prev, 7))
                         }
-                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#1A202C] dark:hover:text-white"
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                         aria-label="Next Week"
                       >
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -838,29 +837,12 @@ export function App() {
                         onClick={() =>
                           setWeekStartISO(getMondayOfDateISO(getTodayIST()))
                         }
-                        className="ml-0.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:text-slate-900 dark:border-[#242B3A] dark:bg-[#151A24] dark:text-slate-300 dark:hover:text-white"
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       >
                         This Week
                       </button>
                     </div>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const activeScope: ShareCardScope =
-                        timeframe === "overall"
-                          ? "OVERALL"
-                          : timeframe === "monthly"
-                            ? "MONTH"
-                            : "WEEK";
-                      handleOpenShareCard(activeScope);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
-                  >
-                    <Share2 className="h-3.5 w-3.5" />
-                    <span>Share P&amp;L Card</span>
-                  </button>
                 </div>
               </div>
             )}

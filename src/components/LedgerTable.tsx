@@ -30,13 +30,13 @@ interface LedgerTableProps {
 
 const ENTRY_BADGES: Record<EntryType, string> = {
   TRADE:
-    "border-slate-200 bg-slate-100 text-slate-700 dark:border-[#242A37] dark:bg-[#161B24] dark:text-slate-300",
+    "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200",
   DEPOSIT:
-    "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300",
+    "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300",
   WITHDRAWAL:
-    "border-indigo-200 bg-indigo-50/70 text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/8 dark:text-indigo-200",
+    "border-indigo-200 bg-indigo-50/70 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200",
   HOLIDAY:
-    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300",
+    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300",
 };
 
 export function LedgerTable({
@@ -107,14 +107,14 @@ export function LedgerTable({
   ]);
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1C212C] dark:bg-[#10131A] dark:shadow-none sm:p-5">
-      <div className="flex flex-col gap-3 border-b border-slate-100 pb-3.5 dark:border-[#1A1F29]">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-white/10">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Running Balance Ledger
             </h2>
-            <span className="font-num rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-[#161B24] dark:text-slate-400">
+            <span className="font-num tabular-nums rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
               {filteredRows.length} / {enrichedEntries.length}
             </span>
           </div>
@@ -124,7 +124,7 @@ export function LedgerTable({
               <button
                 type="button"
                 onClick={onOpenTaxReport}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
               >
                 <Scale className="h-3.5 w-3.5" />
                 Tax / CA Report
@@ -133,7 +133,7 @@ export function LedgerTable({
             <button
               type="button"
               onClick={() => setNewestFirst((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-950 dark:border-[#222835] dark:bg-[#0B0E14] dark:text-slate-300 dark:hover:border-[#30384A] dark:hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <ArrowDownUp className="h-3.5 w-3.5" />
               {newestFirst ? "Newest First" : "Oldest First"}
@@ -290,7 +290,7 @@ export function LedgerTable({
                     </td>
                     <td className="whitespace-nowrap px-2.5 py-2.5">
                       {row.strategy ? (
-                        <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/12 dark:text-indigo-300">
+                        <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
                           {row.strategy}
                         </span>
                       ) : (
@@ -307,7 +307,7 @@ export function LedgerTable({
                           </span>
                         )}
                         {row.is_expiry_day && isTrade && (
-                          <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300">
+                          <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
                             Expiry
                           </span>
                         )}
@@ -315,8 +315,8 @@ export function LedgerTable({
                           <span
                             className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
                               row.mistake_tag === "Followed Plan"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
-                                : "border-red-200 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
                             }`}
                           >
                             {row.mistake_tag}
@@ -330,7 +330,7 @@ export function LedgerTable({
                             type="button"
                             onClick={() => setLightboxEntry(row)}
                             title="View attached chart setup screenshot"
-                            className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                            className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
                           >
                             <ImageIcon className="h-3 w-3" />
                             <span>Chart</span>
@@ -446,7 +446,7 @@ export function LedgerTable({
                   {formatDateIN(lightboxEntry.entry_date)}
                 </span>
                 {lightboxEntry.strategy && (
-                  <span className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/35 dark:bg-indigo-500/12 dark:text-indigo-300">
+                  <span className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
                     {lightboxEntry.strategy}
                   </span>
                 )}

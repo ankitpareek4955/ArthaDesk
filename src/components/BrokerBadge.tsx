@@ -22,7 +22,7 @@ export function BrokerBadge({
       <span className={`h-1.5 w-1.5 rounded-full ${theme.dotBg}`} />
       <span>{broker}</span>
       {showPrimaryTag && broker === "Groww" && (
-        <span className="rounded bg-emerald-600/15 px-1 py-0 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-[#00D09C]/20 dark:text-[#00D09C]">
+        <span className="rounded border border-emerald-200 bg-emerald-100/80 px-1 py-0 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
           Primary
         </span>
       )}

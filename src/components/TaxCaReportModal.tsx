@@ -550,7 +550,7 @@ export function TaxCaReportModal({
               <button
                 type="button"
                 onClick={handleDownloadCaCSV}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/12 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/15 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
               >
                 <Download className="h-3.5 w-3.5" />
                 Download CA CSV

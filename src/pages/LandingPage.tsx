@@ -489,7 +489,7 @@ export function LandingPage({
                   <span className="font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-white">
                     Groww
                   </span>
-                  <span className="rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 font-num text-[9px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
+                  <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-num text-[9px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
                     PRIMARY
                   </span>
                 </div>
