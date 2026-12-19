@@ -9,6 +9,70 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
+export const TILT_FEATURE_BOUNDS = {
+  loss_streak: { min: 0, max: 50, fallback: 0 },
+  minutes_since_last_loss: { min: 0, max: 10080, fallback: 180 },
+  lot_size_ratio: { min: 0, max: 20, fallback: 1 },
+  daily_max_loss_used_pct: { min: 0, max: 1000, fallback: 0 },
+  trades_today_ratio: { min: 0, max: 20, fallback: 0 },
+  hour_ist: { min: 0, max: 24, fallback: 11 },
+} as const;
+
+function sanitizeBoundedNumber(
+  val: unknown,
+  bounds: { min: number; max: number; fallback: number },
+  decimals = 2,
+): number {
+  const n = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(n)) return bounds.fallback;
+  const clamped = Math.min(bounds.max, Math.max(bounds.min, n));
+  const factor = 10 ** decimals;
+  const rounded = Math.round(clamped * factor) / factor;
+  return Math.min(bounds.max, Math.max(bounds.min, rounded));
+}
+
+export function sanitizeTiltFeatures(
+  raw: Partial<TiltFeaturesPayload>,
+): TiltFeaturesPayload {
+  return {
+    loss_streak: sanitizeBoundedNumber(raw.loss_streak, TILT_FEATURE_BOUNDS.loss_streak, 0),
+    minutes_since_last_loss: sanitizeBoundedNumber(
+      raw.minutes_since_last_loss,
+      TILT_FEATURE_BOUNDS.minutes_since_last_loss,
+      1,
+    ),
+    lot_size_ratio: sanitizeBoundedNumber(
+      raw.lot_size_ratio,
+      TILT_FEATURE_BOUNDS.lot_size_ratio,
+      2,
+    ),
+    daily_max_loss_used_pct: sanitizeBoundedNumber(
+      raw.daily_max_loss_used_pct,
+      TILT_FEATURE_BOUNDS.daily_max_loss_used_pct,
+      1,
+    ),
+    trades_today_ratio: sanitizeBoundedNumber(
+      raw.trades_today_ratio,
+      TILT_FEATURE_BOUNDS.trades_today_ratio,
+      2,
+    ),
+    hour_ist: sanitizeBoundedNumber(raw.hour_ist, TILT_FEATURE_BOUNDS.hour_ist, 0),
+  };
+}
+
+function sanitizeVectorRow(row: number[]): number[] | null {
+  if (!Array.isArray(row) || row.length !== 6) return null;
+  if (!row.every((v) => typeof v === "number" && Number.isFinite(v))) return null;
+  return [
+    sanitizeBoundedNumber(row[0], TILT_FEATURE_BOUNDS.loss_streak, 0),
+    sanitizeBoundedNumber(row[1], TILT_FEATURE_BOUNDS.minutes_since_last_loss, 1),
+    sanitizeBoundedNumber(row[2], TILT_FEATURE_BOUNDS.lot_size_ratio, 2),
+    sanitizeBoundedNumber(row[3], TILT_FEATURE_BOUNDS.daily_max_loss_used_pct, 1),
+    sanitizeBoundedNumber(row[4], TILT_FEATURE_BOUNDS.trades_today_ratio, 2),
+    sanitizeBoundedNumber(row[5], TILT_FEATURE_BOUNDS.hour_ist, 0),
+  ];
+}
+
 function getCurrentIstHour(): number {
   try {
     const parts = new Intl.DateTimeFormat("en-IN", {
@@ -22,7 +86,7 @@ function getCurrentIstHour(): number {
   } catch {
     // Fallback below
   }
-  return new Date().getHours();
+  return clamp(new Date().getHours(), 0, 23);
 }
 
 function getEntryIstHour(isoOrDate: string): number {
@@ -38,7 +102,7 @@ function getEntryIstHour(isoOrDate: string): number {
       const hr = Number(hrPart);
       if (Number.isFinite(hr)) return clamp(hr % 24, 0, 23);
     } catch {
-      return new Date(parsed).getHours();
+      return clamp(new Date(parsed).getHours(), 0, 23);
     }
   }
   return 11;
@@ -172,14 +236,18 @@ export function buildTiltInputFromLedger(params: {
     const rowTradesRatio = clamp(nextCount / maxTradesPerDay, 0, 10);
     const rowHour = getEntryIstHour(t.created_at || t.entry_date);
 
-    recentTradeVectors.push([
-      clamp(runningLossStreak, 0, 20),
+    const candidateRow = [
+      clamp(runningLossStreak, 0, 50),
       Math.round(minsFromLoss * 10) / 10,
       Math.round(rowLotRatio * 100) / 100,
       Math.round(rowLossPct * 10) / 10,
       Math.round(rowTradesRatio * 100) / 100,
       rowHour,
-    ]);
+    ];
+    const cleanRow = sanitizeVectorRow(candidateRow);
+    if (cleanRow) {
+      recentTradeVectors.push(cleanRow);
+    }
 
     if (t.net_amount < 0) {
       runningLossStreak += 1;
@@ -191,16 +259,18 @@ export function buildTiltInputFromLedger(params: {
     }
   }
 
+  const sanitizedFeatures = sanitizeTiltFeatures({
+    loss_streak: lossStreak,
+    minutes_since_last_loss: minutesSinceLastLoss,
+    lot_size_ratio: lotSizeRatio,
+    daily_max_loss_used_pct: dailyMaxLossUsedPct,
+    trades_today_ratio: tradesTodayRatio,
+    hour_ist: getCurrentIstHour(),
+  });
+
   return {
-    features: {
-      loss_streak: clamp(lossStreak, 0, 20),
-      minutes_since_last_loss: minutesSinceLastLoss,
-      lot_size_ratio: lotSizeRatio,
-      daily_max_loss_used_pct: dailyMaxLossUsedPct,
-      trades_today_ratio: tradesTodayRatio,
-      hour_ist: getCurrentIstHour(),
-    },
-    recentTradeVectors,
+    features: sanitizedFeatures,
+    recentTradeVectors: recentTradeVectors.length >= 15 ? recentTradeVectors : [],
     tradeCount: trades.length,
   };
 }

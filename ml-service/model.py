@@ -6,7 +6,7 @@ Strictly non-advisory post-trade behavioral analytics & mistake auto-tagging.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import joblib
 import numpy as np
@@ -44,7 +44,11 @@ MODEL_DIR = Path(__file__).resolve().parent / "models"
 MODEL_PATH = MODEL_DIR / "tilt_model.joblib"
 
 
-def _vectorize(features: Dict[str, float]) -> np.ndarray:
+def _vectorize(features: Union[Dict[str, float], Sequence[float]]) -> np.ndarray:
+    if isinstance(features, (list, tuple)):
+        if len(features) != len(FEATURE_NAMES):
+            raise ValueError(f"Expected {len(FEATURE_NAMES)} feature values, got {len(features)}.")
+        return np.array([[float(v) for v in features]], dtype=np.float64)
     return np.array(
         [[float(features.get(name, 0.0)) for name in FEATURE_NAMES]],
         dtype=np.float64,
@@ -149,7 +153,7 @@ def _pick_auto_mistake_tag(
 
 def predict_tilt_behavior(
     features: Dict[str, float],
-    recent_trade_vectors: Optional[List[Dict[str, float]]] = None,
+    recent_trade_vectors: Optional[List[Union[Dict[str, float], Sequence[float]]]] = None,
 ) -> Dict[str, Any]:
     global _ACTIVE_BUNDLE
     pipeline: Pipeline = _ACTIVE_BUNDLE["pipeline"]

@@ -5,15 +5,17 @@ ArthaDesk FastAPI Post-Trade Behavioral ML Microservice
 from __future__ import annotations
 
 import hmac
+import math
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from model import (
     DISCLAIMER_TEXT,
+    FEATURE_NAMES,
     ensure_model_loaded,
     predict_tilt_behavior,
     retrain_model,
@@ -58,10 +60,48 @@ class TiltFeaturesInput(BaseModel):
     trades_today_ratio: float = Field(0.0, ge=0.0, le=20.0)
     hour_ist: float = Field(11.0, ge=0.0, le=24.0)
 
+    @field_validator("*", mode="after")
+    @classmethod
+    def _ensure_finite(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("Feature values must be finite numbers.")
+        return value
+
 
 class PredictRequest(BaseModel):
     features: TiltFeaturesInput
-    recent_trade_vectors: Optional[List[TiltFeaturesInput]] = None
+    recent_trade_vectors: Optional[List[Union[List[float], TiltFeaturesInput]]] = None
+
+    @field_validator("recent_trade_vectors", mode="before")
+    @classmethod
+    def _normalize_recent_vectors(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            raise ValueError("recent_trade_vectors must be a list of 6-float vectors or feature objects.")
+
+        normalized: List[TiltFeaturesInput] = []
+        for idx, item in enumerate(value):
+            if isinstance(item, (list, tuple)):
+                if len(item) != len(FEATURE_NAMES):
+                    raise ValueError(
+                        f"recent_trade_vectors[{idx}] must have exactly {len(FEATURE_NAMES)} values."
+                    )
+                mapped: Dict[str, Any] = {}
+                for name, raw_num in zip(FEATURE_NAMES, item):
+                    if isinstance(raw_num, bool):
+                        raise ValueError(f"recent_trade_vectors[{idx}] contains invalid boolean for {name}.")
+                    mapped[name] = raw_num
+                normalized.append(TiltFeaturesInput(**mapped))
+            elif isinstance(item, (dict, TiltFeaturesInput)):
+                normalized.append(
+                    item if isinstance(item, TiltFeaturesInput) else TiltFeaturesInput(**item)
+                )
+            else:
+                raise ValueError(
+                    f"recent_trade_vectors[{idx}] must be a 6-number list or TiltFeaturesInput object."
+                )
+        return normalized
 
 
 class RetrainRow(TiltFeaturesInput):
@@ -93,7 +133,10 @@ def health() -> Dict[str, Any]:
 def predict(req: PredictRequest) -> Dict[str, Any]:
     feat_dict = req.features.model_dump()
     recent = (
-        [item.model_dump() for item in req.recent_trade_vectors]
+        [
+            item.model_dump() if isinstance(item, TiltFeaturesInput) else item
+            for item in req.recent_trade_vectors
+        ]
         if req.recent_trade_vectors
         else None
     )

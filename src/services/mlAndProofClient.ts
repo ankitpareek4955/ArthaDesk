@@ -146,6 +146,55 @@ async function fetchWithTimeout(
   }
 }
 
+export function formatFastApiErrorDetail(
+  detail: unknown,
+  fallback: string,
+): string {
+  if (typeof detail === "string") {
+    const trimmed = detail.trim();
+    return trimmed || fallback;
+  }
+
+  if (Array.isArray(detail)) {
+    if (detail.length === 0) return fallback;
+    const formatted = detail.slice(0, 3).map((item) => {
+      if (typeof item === "string") return item;
+      if (item && typeof item === "object") {
+        const errObj = item as { loc?: unknown; msg?: unknown };
+        const locParts = Array.isArray(errObj.loc)
+          ? errObj.loc
+              .map((part) => String(part))
+              .filter((part, idx) => !(idx === 0 && part === "body"))
+          : [];
+        const field = locParts.length > 0 ? locParts.join(".") : "payload";
+        const msg =
+          typeof errObj.msg === "string" && errObj.msg.trim()
+            ? errObj.msg.trim()
+            : null;
+        if (msg) return `${field}: ${msg}`;
+      }
+      try {
+        return JSON.stringify(item);
+      } catch {
+        return String(item);
+      }
+    });
+    const extraCount = detail.length - 3;
+    const suffix = extraCount > 0 ? ` (+${extraCount} more)` : "";
+    return `${formatted.join("; ")}${suffix}`;
+  }
+
+  if (detail && typeof detail === "object") {
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
+
+  return fallback;
+}
+
 export async function predictTiltRisk(
   features: TiltFeaturesPayload,
   recentTradeVectors?: number[][],
@@ -157,6 +206,15 @@ export async function predictTiltRisk(
     );
   }
 
+  const cleanVectors = Array.isArray(recentTradeVectors)
+    ? recentTradeVectors.filter(
+        (row) =>
+          Array.isArray(row) &&
+          row.length === 6 &&
+          row.every((v) => typeof v === "number" && Number.isFinite(v)),
+      )
+    : [];
+
   const response = await fetchWithTimeout(
     `${mlBase}/ml/predict`,
     {
@@ -164,10 +222,7 @@ export async function predictTiltRisk(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         features,
-        recent_trade_vectors:
-          recentTradeVectors && recentTradeVectors.length >= 15
-            ? recentTradeVectors
-            : undefined,
+        recent_trade_vectors: cleanVectors.length >= 15 ? cleanVectors : undefined,
       }),
     },
     10000,
@@ -175,10 +230,9 @@ export async function predictTiltRisk(
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(
-      (data && (data.detail || data.error)) ||
-        `ML prediction failed (HTTP ${response.status}).`,
-    );
+    const fallbackMsg = `ML prediction failed (HTTP ${response.status}).`;
+    const rawDetail = data && (data.detail ?? data.error);
+    throw new Error(formatFastApiErrorDetail(rawDetail, fallbackMsg));
   }
   return data as TiltPredictionResponse;
 }
