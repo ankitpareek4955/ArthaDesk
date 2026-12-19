@@ -1,6 +1,10 @@
 import { useMemo } from "react";
 import { ChevronLeft, ChevronRight, Share2 } from "lucide-react";
-import type { BrokerFilter, DailyCellSummary } from "../types/trading";
+import {
+  BROKER_ORDER,
+  type BrokerFilter,
+  type DailyCellSummary,
+} from "../types/trading";
 import { formatINR, getTodayIST } from "../utils/formatters";
 import { isWeekendISO, lookupPreloadedHoliday } from "../utils/nseHolidays";
 
@@ -10,6 +14,7 @@ interface TradingCalendarProps {
   onMonthChange: (year: number, month: number) => void;
   dailyMap: Map<string, DailyCellSummary>;
   activeFilter: BrokerFilter;
+  onBrokerFilterChange?: (filter: BrokerFilter) => void;
   selectedDate: string | null;
   onSelectDate: (isoDate: string) => void;
   onSharePnlCard?: () => void;
@@ -31,6 +36,7 @@ export function TradingCalendar({
   onMonthChange,
   dailyMap,
   activeFilter,
+  onBrokerFilterChange,
   selectedDate,
   onSelectDate,
   onSharePnlCard,
@@ -102,9 +108,27 @@ export function TradingCalendar({
           <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white sm:text-base">
             {monthLabel}
           </h2>
-          <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
-            {activeFilter === "ALL" ? "All Brokers" : activeFilter}
-          </span>
+          {onBrokerFilterChange ? (
+            <select
+              value={activeFilter}
+              onChange={(e) =>
+                onBrokerFilterChange(e.target.value as BrokerFilter)
+              }
+              aria-label="Filter calendar by broker"
+              className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200"
+            >
+              <option value="ALL">Broker: All Brokers</option>
+              {BROKER_ORDER.map((b) => (
+                <option key={b} value={b}>
+                  Broker: {b}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+              {activeFilter === "ALL" ? "All Brokers" : activeFilter}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

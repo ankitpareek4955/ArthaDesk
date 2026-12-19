@@ -17,6 +17,7 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { ArthaChat } from "./components/ArthaChat";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
+import { BrokerWorkspace } from "./components/BrokerWorkspace";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
 import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
@@ -169,6 +170,7 @@ export function App() {
   const [initYear, initMonth] = todayIST.split("-").map(Number);
 
   const [activeFilter, setActiveFilter] = useState<BrokerFilter>("ALL");
+  const [selectedBroker, setSelectedBroker] = useState<BrokerName>("Groww");
   const [activeView, setActiveView] = useState<WorkspaceView>("OVERVIEW");
   const [calYear, setCalYear] = useState<number>(initYear);
   const [calMonth, setCalMonth] = useState<number>(initMonth - 1);
@@ -176,6 +178,8 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerDate, setDrawerDate] = useState<string>(todayIST);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("TRADE");
+  const [drawerBrokerOverride, setDrawerBrokerOverride] =
+    useState<BrokerName | null>(null);
   const [editingEntry, setEditingEntry] =
     useState<EnrichedLedgerEntry | null>(null);
 
@@ -545,22 +549,52 @@ export function App() {
     );
   }
 
+  const handleSelectBrokerWorkspace = (broker: BrokerName) => {
+    setSelectedBroker(broker);
+    setActiveFilter(broker);
+    setActiveView("BROKER");
+  };
+
+  const handleViewChange = (view: WorkspaceView) => {
+    if (view === "OVERVIEW") {
+      setActiveFilter("ALL");
+      setActiveView("OVERVIEW");
+      return;
+    }
+    if (view === "BROKER") {
+      setActiveFilter(selectedBroker);
+      setActiveView("BROKER");
+      return;
+    }
+    if (activeView === "BROKER") {
+      setActiveFilter("ALL");
+    }
+    setActiveView(view);
+  };
+
   const handleOpenDayDrawer = (isoDate: string) => {
     setEditingEntry(null);
+    setDrawerBrokerOverride(activeView === "BROKER" ? selectedBroker : null);
     setDrawerDate(isoDate);
     setDrawerTab("TRADE");
     setDrawerOpen(true);
   };
 
-  const handleOpenQuickTrade = () => {
+  const handleOpenQuickTrade = (brokerOverride?: BrokerName) => {
     setEditingEntry(null);
+    setDrawerBrokerOverride(
+      brokerOverride ?? (activeView === "BROKER" ? selectedBroker : null),
+    );
     setDrawerDate(todayIST);
     setDrawerTab("TRADE");
     setDrawerOpen(true);
   };
 
-  const handleOpenCapitalModal = () => {
+  const handleOpenCapitalModal = (brokerOverride?: BrokerName) => {
     setEditingEntry(null);
+    setDrawerBrokerOverride(
+      brokerOverride ?? (activeView === "BROKER" ? selectedBroker : null),
+    );
     setDrawerDate(todayIST);
     setDrawerTab("CAPITAL");
     setDrawerOpen(true);
@@ -568,6 +602,7 @@ export function App() {
 
   const handleEditEntry = (entry: EnrichedLedgerEntry) => {
     setEditingEntry(entry);
+    setDrawerBrokerOverride(null);
     setDrawerDate(entry.entry_date);
     setDrawerOpen(true);
   };
@@ -590,19 +625,26 @@ export function App() {
       )}
       <div className="min-h-screen bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#0b0f17] dark:bg-none dark:text-slate-100">
         <HeaderBar
-        activeFilter={activeFilter}
-        onFilterChange={setActiveFilter}
         activeView={activeView}
-        onViewChange={setActiveView}
+        onViewChange={handleViewChange}
+        selectedBroker={selectedBroker}
+        brokerStats={brokerStats}
+        onSelectBrokerWorkspace={handleSelectBrokerWorkspace}
         user={user}
         isDemoMode={isDemoMode}
         workspaceMode={user ? workspaceMode : "DEMO"}
         onWorkspaceModeChange={handleWorkspaceModeChange}
         onOpenSyncGroww={() =>
-          handleOpenSyncBroker(activeFilter !== "ALL" ? activeFilter : "Groww")
+          handleOpenSyncBroker(
+            activeView === "BROKER"
+              ? selectedBroker
+              : activeFilter !== "ALL"
+              ? activeFilter
+              : "Groww",
+          )
         }
-        onOpenQuickTrade={handleOpenQuickTrade}
-        onOpenCapitalModal={handleOpenCapitalModal}
+        onOpenQuickTrade={() => handleOpenQuickTrade()}
+        onOpenCapitalModal={() => handleOpenCapitalModal()}
         onOpenImportModal={() => setImportModalOpen(true)}
         onOpenAuthScreen={() => setEntryStage("AUTH")}
         onBackToLanding={() => setEntryStage("LANDING")}
@@ -615,7 +657,7 @@ export function App() {
         isKillSwitchActive={killSwitchStatus.active}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 pb-24 sm:px-6">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 pb-28 sm:px-6">
         {killSwitchStatus.active && (
           <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-rose-500/80 bg-rose-50 px-5 py-4 text-rose-900 shadow-lg shadow-rose-600/10 dark:border-rose-500/70 dark:bg-rose-950/70 dark:text-rose-100 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
@@ -720,7 +762,7 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleOpenQuickTrade}
+                  onClick={() => handleOpenQuickTrade()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -728,7 +770,7 @@ export function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleOpenCapitalModal}
+                  onClick={() => handleOpenCapitalModal()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
                 >
                   <ArrowDownUp className="h-3.5 w-3.5" />
@@ -738,16 +780,12 @@ export function App() {
             </div>
           )}
 
-        {activeView !== "LEDGER" && (
+        {activeView === "OVERVIEW" && (
           <div className="space-y-4">
-            {activeView === "OVERVIEW" && (
               <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Desk Overview ·{" "}
-                    {activeFilter === "ALL"
-                      ? "All Brokers Combined"
-                      : activeFilter}
+                    Desk Overview · All Brokers Combined
                   </span>
                 </div>
 
@@ -845,7 +883,6 @@ export function App() {
                   )}
                 </div>
               </div>
-            )}
             <KpiSummaryStrip
               kpi={kpi}
               brokerStats={brokerStats}
@@ -862,8 +899,7 @@ export function App() {
             <BrokerMatrix
               stats={brokerStats}
               activeFilter={activeFilter}
-              onSelectBroker={setActiveFilter}
-              onUpdateMargin={updateBrokerMargin}
+              onSelectBroker={handleSelectBrokerWorkspace}
               onSyncBroker={handleOpenSyncBroker}
               periodBadgeLabel={periodBadgeLabel}
             />
@@ -930,6 +966,50 @@ export function App() {
           </>
         )}
 
+        {activeView === "BROKER" && (
+          <BrokerWorkspace
+            brokerName={selectedBroker}
+            brokerStat={
+              brokerStats.find((s) => s.broker.broker_name === selectedBroker) ??
+              brokerStats[0]
+            }
+            kpi={kpi}
+            periodCapitalFlow={periodCapitalFlow}
+            timeframe={timeframe}
+            periodBadgeLabel={periodBadgeLabel}
+            entries={scopedProofEntries}
+            dailyMap={dailyMap}
+            calYear={calYear}
+            calMonth={calMonth}
+            onMonthChange={(y, m) => {
+              setCalYear(y);
+              setCalMonth(m);
+            }}
+            selectedDate={drawerOpen ? drawerDate : null}
+            onSelectDate={handleOpenDayDrawer}
+            equityCurve={equityCurve}
+            monthlyPnl={monthlyPnl}
+            segmentBreakdown={segmentBreakdown}
+            strategyPerformance={strategyPerformance}
+            mistakeCosts={mistakeCosts}
+            expiryComparison={expiryComparison}
+            riskRules={riskRules}
+            todayIST={todayIST}
+            isRealDeskActive={isRealDeskActive}
+            supabase={supabase}
+            userId={user?.id}
+            onBackToOverview={() => handleViewChange("OVERVIEW")}
+            onUpdateMargin={updateBrokerMargin}
+            onSyncBroker={handleOpenSyncBroker}
+            onLogTrade={(b) => handleOpenQuickTrade(b)}
+            onDepositOut={(b) => handleOpenCapitalModal(b)}
+            onEditEntry={handleEditEntry}
+            onDeleteEntry={deleteEntry}
+            onOpenTaxReport={() => setTaxReportModalOpen(true)}
+            onSharePnlCard={() => handleOpenShareCard("MONTH")}
+          />
+        )}
+
         {activeView === "CALENDAR" && (
           <TradingCalendar
             year={calYear}
@@ -940,6 +1020,7 @@ export function App() {
             }}
             dailyMap={dailyMap}
             activeFilter={activeFilter}
+            onBrokerFilterChange={setActiveFilter}
             selectedDate={drawerOpen ? drawerDate : null}
             onSelectDate={handleOpenDayDrawer}
             onSharePnlCard={() => handleOpenShareCard("MONTH")}
@@ -948,13 +1029,6 @@ export function App() {
 
         {activeView === "ANALYTICS" && (
           <>
-            <BrokerMatrix
-              stats={brokerStats}
-              activeFilter={activeFilter}
-              onSelectBroker={setActiveFilter}
-              onUpdateMargin={updateBrokerMargin}
-              onSyncBroker={handleOpenSyncBroker}
-            />
             <AnalyticsCharts
               equityCurve={equityCurve}
               monthlyPnl={monthlyPnl}
@@ -964,6 +1038,7 @@ export function App() {
               expiryComparison={expiryComparison}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
+              onBrokerFilterChange={setActiveFilter}
             />
             <ProofVerifyBadge
               entries={scopedProofEntries}
@@ -995,6 +1070,11 @@ export function App() {
         editingEntry={editingEntry}
         brokers={brokers}
         primaryBrokerId={primaryBroker?.id ?? brokers[0]?.id ?? ""}
+        defaultBrokerId={
+          drawerBrokerOverride
+            ? brokers.find((b) => b.broker_name === drawerBrokerOverride)?.id
+            : undefined
+        }
         daySummary={dailyMap.get(drawerDate)}
         vaultStrategies={botVault.activeStrategyNames}
         onClose={() => {

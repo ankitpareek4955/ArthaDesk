@@ -14,15 +14,16 @@ import {
 } from "recharts";
 import { Layers } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
-import type {
-  BrokerFilter,
-  BrokerStats,
-  EquityCurvePoint,
-  ExpiryComparisonBucket,
-  MistakeCostPoint,
-  MonthlyPnlPoint,
-  SegmentContributionPoint,
-  StrategyPerformancePoint,
+import {
+  BROKER_ORDER,
+  type BrokerFilter,
+  type BrokerStats,
+  type EquityCurvePoint,
+  type ExpiryComparisonBucket,
+  type MistakeCostPoint,
+  type MonthlyPnlPoint,
+  type SegmentContributionPoint,
+  type StrategyPerformancePoint,
 } from "../types/trading";
 import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
 
@@ -35,6 +36,7 @@ interface AnalyticsChartsProps {
   expiryComparison: [ExpiryComparisonBucket, ExpiryComparisonBucket];
   brokerStats: BrokerStats[];
   activeFilter: BrokerFilter;
+  onBrokerFilterChange?: (filter: BrokerFilter) => void;
 }
 
 export function AnalyticsCharts({
@@ -46,6 +48,7 @@ export function AnalyticsCharts({
   expiryComparison,
   brokerStats,
   activeFilter,
+  onBrokerFilterChange,
 }: AnalyticsChartsProps) {
   const { isDark } = useTheme();
   const [showBrokerOverlays, setShowBrokerOverlays] = useState(true);
@@ -78,6 +81,30 @@ export function AnalyticsCharts({
 
   return (
     <section className="space-y-5">
+      {onBrokerFilterChange && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Performance Analytics ·{" "}
+            {activeFilter === "ALL" ? "All Brokers" : activeFilter}
+          </span>
+          <select
+            value={activeFilter}
+            onChange={(e) =>
+              onBrokerFilterChange(e.target.value as BrokerFilter)
+            }
+            aria-label="Filter analytics by broker"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <option value="ALL">Broker: All Brokers</option>
+            {BROKER_ORDER.map((b) => (
+              <option key={b} value={b}>
+                Broker: {b}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         {/* Combined Equity Curve (7 cols) */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none xl:col-span-7">
@@ -431,7 +458,7 @@ export function AnalyticsCharts({
                       className="transition hover:bg-slate-50 dark:hover:bg-[#141822]"
                     >
                       <td className="py-2.5 pr-3">
-                        <span className="inline-block rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
+                        <span className="inline-block rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
                           {st.strategy}
                         </span>
                       </td>

@@ -44,6 +44,7 @@ interface DayDetailDrawerProps {
   editingEntry: EnrichedLedgerEntry | null;
   brokers: BrokerAccount[];
   primaryBrokerId: string;
+  defaultBrokerId?: string;
   daySummary?: DailyCellSummary;
   vaultStrategies?: string[];
   onClose: () => void;
@@ -63,6 +64,7 @@ export function DayDetailDrawer({
   editingEntry,
   brokers,
   primaryBrokerId,
+  defaultBrokerId,
   daySummary,
   vaultStrategies = [],
   onClose,
@@ -178,7 +180,7 @@ export function DayDetailDrawer({
     }
 
     setTab(initialTab);
-    setBrokerId(primaryBrokerId);
+    setBrokerId(defaultBrokerId || primaryBrokerId);
     setSegment(SEGMENTS[0]);
     setGrossPnl("");
     setMarginUsed("");
@@ -206,6 +208,7 @@ export function DayDetailDrawer({
     editingEntry,
     initialTab,
     primaryBrokerId,
+    defaultBrokerId,
     date,
     daySummary?.holidayName,
   ]);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownUp,
   BarChart3,
+  Briefcase,
   Calculator,
   Calendar,
   ChevronDown,
@@ -21,16 +22,22 @@ import {
 import type { User } from "@supabase/supabase-js";
 import { useTheme } from "../context/ThemeContext";
 import type { WorkspaceMode } from "../hooks/useTradeLedger";
-import type { BrokerFilter, BrokerName } from "../types/trading";
-import { BROKER_THEMES } from "../utils/formatters";
+import type { BrokerName, BrokerStats } from "../types/trading";
+import { BROKER_THEMES, formatINR } from "../utils/formatters";
 
-export type WorkspaceView = "OVERVIEW" | "CALENDAR" | "ANALYTICS" | "LEDGER";
+export type WorkspaceView =
+  | "OVERVIEW"
+  | "BROKER"
+  | "CALENDAR"
+  | "ANALYTICS"
+  | "LEDGER";
 
 interface HeaderBarProps {
-  activeFilter: BrokerFilter;
-  onFilterChange: (filter: BrokerFilter) => void;
   activeView: WorkspaceView;
   onViewChange: (view: WorkspaceView) => void;
+  selectedBroker: BrokerName;
+  brokerStats: BrokerStats[];
+  onSelectBrokerWorkspace: (broker: BrokerName) => void;
   user: User | null;
   isDemoMode: boolean;
   workspaceMode: WorkspaceMode;
@@ -47,31 +54,12 @@ interface HeaderBarProps {
   isKillSwitchActive: boolean;
 }
 
-const FILTER_TABS: { id: BrokerFilter; label: string; isPrimary?: boolean }[] = [
-  { id: "ALL", label: "All Brokers" },
-  { id: "Groww", label: "Groww", isPrimary: true },
-  { id: "Upstox", label: "Upstox" },
-  { id: "Angel One", label: "Angel One" },
-  { id: "Zerodha", label: "Zerodha" },
-];
-
-const VIEW_TABS: {
-  id: WorkspaceView;
-  label: string;
-  mobileLabel: string;
-  icon: typeof LayoutGrid;
-}[] = [
-  { id: "OVERVIEW", label: "Desk Overview", mobileLabel: "Overview", icon: LayoutGrid },
-  { id: "CALENDAR", label: "Calendar", mobileLabel: "Calendar", icon: Calendar },
-  { id: "ANALYTICS", label: "Analytics", mobileLabel: "Analytics", icon: BarChart3 },
-  { id: "LEDGER", label: "Ledger", mobileLabel: "Ledger", icon: ListOrdered },
-];
-
 export function HeaderBar({
-  activeFilter,
-  onFilterChange,
   activeView,
   onViewChange,
+  selectedBroker,
+  brokerStats,
+  onSelectBrokerWorkspace,
   user,
   isDemoMode,
   workspaceMode,
@@ -90,11 +78,13 @@ export function HeaderBar({
   const { isDark, toggleTheme } = useTheme();
   const [toolsOpen, setToolsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [brokerMenuOpen, setBrokerMenuOpen] = useState(false);
   const toolsRef = useRef<HTMLDivElement | null>(null);
   const accountRef = useRef<HTMLDivElement | null>(null);
+  const brokerMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!toolsOpen && !accountOpen) return;
+    if (!toolsOpen && !accountOpen && !brokerMenuOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (toolsRef.current && !toolsRef.current.contains(target)) {
@@ -103,11 +93,15 @@ export function HeaderBar({
       if (accountRef.current && !accountRef.current.contains(target)) {
         setAccountOpen(false);
       }
+      if (brokerMenuRef.current && !brokerMenuRef.current.contains(target)) {
+        setBrokerMenuOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setToolsOpen(false);
         setAccountOpen(false);
+        setBrokerMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -116,7 +110,7 @@ export function HeaderBar({
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [toolsOpen, accountOpen]);
+  }, [toolsOpen, accountOpen, brokerMenuOpen]);
 
   const fullName =
     typeof user?.user_metadata?.full_name === "string"
@@ -147,6 +141,8 @@ export function HeaderBar({
   const userTooltip = fullName
     ? `${fullName} (${user?.email ?? ""})`
     : user?.email ?? "Guest Demo Session";
+
+  const activeBrokerTheme = BROKER_THEMES[selectedBroker];
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-white/10 dark:bg-[#0b0f17]/95">
@@ -243,6 +239,7 @@ export function HeaderBar({
                 onClick={() => {
                   setToolsOpen((prev) => !prev);
                   setAccountOpen(false);
+                  setBrokerMenuOpen(false);
                 }}
                 aria-expanded={toolsOpen}
                 aria-haspopup="menu"
@@ -358,6 +355,7 @@ export function HeaderBar({
                 onClick={() => {
                   setAccountOpen((prev) => !prev);
                   setToolsOpen(false);
+                  setBrokerMenuOpen(false);
                 }}
                 aria-expanded={accountOpen}
                 aria-haspopup="menu"
@@ -451,73 +449,218 @@ export function HeaderBar({
           </div>
         </div>
 
-        {/* Row 2: Sub-Navigation Tabs + Clean Broker Filter Bar (All Brokers First) */}
-        <div className="flex flex-col justify-between gap-2.5 border-t border-slate-100 py-2.5 dark:border-white/5 lg:flex-row lg:items-center">
-          <nav className="grid grid-cols-4 gap-1 sm:flex sm:items-center sm:gap-1.5">
-            {VIEW_TABS.map((v) => {
-              const Icon = v.icon;
-              const active = activeView === v.id;
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => onViewChange(v.id)}
-                  className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-medium transition sm:shrink-0 sm:justify-start sm:px-3 sm:text-xs ${
-                    active
-                      ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-                  }`}
-                >
-                  <Icon
-                    className={`h-3.5 w-3.5 shrink-0 ${
-                      active
-                        ? "text-emerald-400 dark:text-emerald-400"
-                        : "text-slate-400 dark:text-slate-500"
-                    }`}
+        {/* Row 2: Clean Single-Row Sub-Navigation: Desk Overview | Broker ▾ | Calendar | Analytics | Ledger */}
+        <div className="border-t border-slate-100 py-2.5 dark:border-white/5">
+          <nav className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+            {/* 1. Desk Overview */}
+            <button
+              type="button"
+              onClick={() => {
+                setBrokerMenuOpen(false);
+                onViewChange("OVERVIEW");
+              }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                activeView === "OVERVIEW"
+                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+              }`}
+            >
+              <LayoutGrid
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  activeView === "OVERVIEW"
+                    ? "text-emerald-400"
+                    : "text-slate-400 dark:text-slate-500"
+                }`}
+              />
+              <span className="sm:hidden">Overview</span>
+              <span className="hidden sm:inline">Desk Overview</span>
+            </button>
+
+            {/* 2. Broker ▾ Dropdown Tab */}
+            <div ref={brokerMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setBrokerMenuOpen((prev) => !prev);
+                  setToolsOpen(false);
+                  setAccountOpen(false);
+                }}
+                aria-expanded={brokerMenuOpen}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                  activeView === "BROKER"
+                    ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                }`}
+              >
+                {activeView === "BROKER" ? (
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${activeBrokerTheme.dotBg}`}
                   />
-                  <span className="truncate sm:hidden">{v.mobileLabel}</span>
-                  <span className="hidden sm:inline">{v.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-slate-900/90">
-            {FILTER_TABS.map((tab) => {
-              const active = activeFilter === tab.id;
-              const theme =
-                tab.id !== "ALL" ? BROKER_THEMES[tab.id as BrokerName] : null;
-
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onFilterChange(tab.id)}
-                  title={tab.isPrimary ? "Groww (Primary Account)" : tab.label}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    active
-                      ? tab.id === "Groww"
-                        ? "bg-emerald-600 text-white shadow-sm dark:bg-emerald-500/15 dark:text-emerald-300"
-                        : "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                ) : (
+                  <Briefcase className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                )}
+                <span>
+                  {activeView === "BROKER"
+                    ? `Broker: ${selectedBroker}`
+                    : "Broker"}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                    brokerMenuOpen ? "rotate-180" : ""
                   }`}
+                />
+              </button>
+
+              {brokerMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-[calc(100%+8px)] z-50 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900 sm:w-80"
                 >
-                  {theme ? (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${theme.dotBg} ${
-                        tab.isPrimary
-                          ? "ring-2 ring-emerald-400/40 dark:ring-emerald-400/40"
-                          : ""
-                      }`}
-                    />
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
-                  )}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+                  <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Select Broker Workspace
+                  </div>
+
+                  <div className="space-y-1">
+                    {brokerStats.map((s) => {
+                      const theme = BROKER_THEMES[s.broker.broker_name];
+                      const isCurrent =
+                        activeView === "BROKER" &&
+                        selectedBroker === s.broker.broker_name;
+
+                      return (
+                        <button
+                          key={s.broker.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setBrokerMenuOpen(false);
+                            onSelectBrokerWorkspace(s.broker.broker_name);
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition ${
+                            isCurrent
+                              ? "bg-emerald-50 text-slate-950 dark:bg-emerald-500/15 dark:text-white"
+                              : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${theme.dotBg}`}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-xs font-semibold">
+                                  {s.broker.broker_name}
+                                </span>
+                                {s.broker.is_primary && (
+                                  <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wider text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                    Primary
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-num tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                                {s.tradeCount} trade
+                                {s.tradeCount === 1 ? "" : "s"} · {s.winDays}W/
+                                {s.lossDays}L
+                              </div>
+                            </div>
+                          </div>
+
+                          <span className="font-num tabular-nums shrink-0 text-xs font-semibold text-slate-900 dark:text-white">
+                            {formatINR(s.currentBalance)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setBrokerMenuOpen(false);
+                        onViewChange("OVERVIEW");
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
+                    >
+                      <span>All Brokers Overview</span>
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Calendar */}
+            <button
+              type="button"
+              onClick={() => {
+                setBrokerMenuOpen(false);
+                onViewChange("CALENDAR");
+              }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                activeView === "CALENDAR"
+                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+              }`}
+            >
+              <Calendar
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  activeView === "CALENDAR"
+                    ? "text-emerald-400"
+                    : "text-slate-400 dark:text-slate-500"
+                }`}
+              />
+              <span>Calendar</span>
+            </button>
+
+            {/* 4. Analytics */}
+            <button
+              type="button"
+              onClick={() => {
+                setBrokerMenuOpen(false);
+                onViewChange("ANALYTICS");
+              }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                activeView === "ANALYTICS"
+                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+              }`}
+            >
+              <BarChart3
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  activeView === "ANALYTICS"
+                    ? "text-emerald-400"
+                    : "text-slate-400 dark:text-slate-500"
+                }`}
+              />
+              <span>Analytics</span>
+            </button>
+
+            {/* 5. Ledger */}
+            <button
+              type="button"
+              onClick={() => {
+                setBrokerMenuOpen(false);
+                onViewChange("LEDGER");
+              }}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                activeView === "LEDGER"
+                  ? "bg-slate-900 text-white shadow-sm dark:bg-slate-800 dark:text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+              }`}
+            >
+              <ListOrdered
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  activeView === "LEDGER"
+                    ? "text-emerald-400"
+                    : "text-slate-400 dark:text-slate-500"
+                }`}
+              />
+              <span>Ledger</span>
+            </button>
+          </nav>
         </div>
       </div>
     </header>

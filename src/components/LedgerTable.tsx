@@ -23,6 +23,7 @@ import { BrokerBadge } from "./BrokerBadge";
 interface LedgerTableProps {
   enrichedEntries: EnrichedLedgerEntry[];
   activeFilter: BrokerFilter;
+  lockBrokerFilter?: boolean;
   onEditEntry: (entry: EnrichedLedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
   onOpenTaxReport?: () => void;
@@ -42,6 +43,7 @@ const ENTRY_BADGES: Record<EntryType, string> = {
 export function LedgerTable({
   enrichedEntries,
   activeFilter,
+  lockBrokerFilter = false,
   onEditEntry,
   onDeleteEntry,
   onOpenTaxReport,
@@ -65,8 +67,11 @@ export function LedgerTable({
     return Array.from(set);
   }, [enrichedEntries]);
 
-  const effectiveBrokerFilter =
-    brokerOverride === "SYNC" ? activeFilter : brokerOverride;
+  const effectiveBrokerFilter = lockBrokerFilter
+    ? activeFilter
+    : brokerOverride === "SYNC"
+    ? activeFilter
+    : brokerOverride;
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -141,7 +146,11 @@ export function LedgerTable({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-7">
+        <div
+          className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${
+            lockBrokerFilter ? "lg:grid-cols-6" : "lg:grid-cols-7"
+          }`}
+        >
           <div className="relative lg:col-span-2">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
             <input
@@ -153,21 +162,23 @@ export function LedgerTable({
             />
           </div>
 
-          <select
-            value={brokerOverride}
-            onChange={(e) => setBrokerOverride(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-[#1F2532] dark:bg-[#0B0E14] dark:text-slate-200 dark:focus:border-[#00D09C]/60"
-          >
-            <option value="SYNC">
-              Broker: {activeFilter === "ALL" ? "All (Global)" : activeFilter}
-            </option>
-            <option value="ALL">All Brokers</option>
-            {BROKER_ORDER.map((b) => (
-              <option key={b} value={b}>
-                {b}
+          {!lockBrokerFilter && (
+            <select
+              value={brokerOverride}
+              onChange={(e) => setBrokerOverride(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 dark:focus:border-emerald-500/60"
+            >
+              <option value="SYNC">
+                Broker: {activeFilter === "ALL" ? "All Brokers" : activeFilter}
               </option>
-            ))}
-          </select>
+              <option value="ALL">All Brokers</option>
+              {BROKER_ORDER.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             value={typeFilter}
@@ -290,7 +301,7 @@ export function LedgerTable({
                     </td>
                     <td className="whitespace-nowrap px-2.5 py-2.5">
                       {row.strategy ? (
-                        <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
+                        <span className="inline-block rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
                           {row.strategy}
                         </span>
                       ) : (
