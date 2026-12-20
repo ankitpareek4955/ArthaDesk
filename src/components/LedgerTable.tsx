@@ -116,14 +116,14 @@ export function LedgerTable({
   ]);
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
-      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-white/10">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-700/60">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Running Balance Ledger
             </h2>
-            <span className="font-num tabular-nums rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+            <span className="font-num tabular-nums rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100">
               {filteredRows.length} / {enrichedEntries.length}
             </span>
           </div>
@@ -170,12 +170,12 @@ export function LedgerTable({
             <select
               value={brokerOverride}
               onChange={(e) => setBrokerOverride(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 dark:focus:border-emerald-500/60"
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 focus:border-emerald-500 focus:outline-none dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:focus:border-emerald-500/60"
             >
               <option value="SYNC">
-                Broker: {activeFilter === "ALL" ? "Combined Selected" : activeFilter}
+                Broker: {activeFilter === "ALL" ? "All Brokers" : activeFilter}
               </option>
-              <option value="ALL">Combined Selected</option>
+              <option value="ALL">All Brokers</option>
               {dropdownBrokers.map((b) => (
                 <option key={b} value={b}>
                   {b}
@@ -242,10 +242,10 @@ export function LedgerTable({
         </div>
       </div>
 
-      <div className="mt-2 overflow-x-auto">
+      <div className="mt-3 max-h-[560px] overflow-auto">
         <table className="w-full min-w-[1160px] border-collapse text-left text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-[#1A1F29]">
+          <thead className="sticky top-0 z-10 bg-white dark:bg-[#0f172a]">
+            <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-700/70 dark:text-slate-400">
               <th className="py-2.5 pr-3">Date</th>
               <th className="px-2.5 py-2.5">Broker</th>
               <th className="px-2.5 py-2.5">Type</th>
@@ -305,7 +305,7 @@ export function LedgerTable({
                     </td>
                     <td className="whitespace-nowrap px-2.5 py-2.5">
                       {row.strategy ? (
-                        <span className="inline-block rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+                        <span className="inline-block rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100">
                           {row.strategy}
                         </span>
                       ) : (

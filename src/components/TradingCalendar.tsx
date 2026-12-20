@@ -105,9 +105,9 @@ export function TradingCalendar({
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
       {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-700/60 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2.5">
           <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white sm:text-base">
             {monthLabel}
@@ -121,7 +121,7 @@ export function TradingCalendar({
               aria-label="Filter calendar by broker"
               className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200"
             >
-              <option value="ALL">Broker: Combined Selected</option>
+              <option value="ALL">Broker: All Brokers</option>
               {dropdownBrokers.map((b) => (
                 <option key={b} value={b}>
                   Broker: {b}
@@ -129,7 +129,7 @@ export function TradingCalendar({
               ))}
             </select>
           ) : (
-            <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+            <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-800 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100">
               {activeFilter === "ALL" ? "All Brokers" : activeFilter}
             </span>
           )}

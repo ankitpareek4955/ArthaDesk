@@ -219,6 +219,7 @@ export function ArthaChat({
   onResetDefaultRules,
 }: ArthaChatProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [launcherCompact, setLauncherCompact] = useState(false);
   const [activeTab, setActiveTab] = useState<ArthaChatTab>("CHAT");
   const [showSettings, setShowSettings] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
@@ -544,26 +545,42 @@ export function ArthaChat({
 
   return (
     <>
-      {/* Bottom-Right Floating Launcher */}
+      {/* Bottom-Right Floating Launcher (collapsible to compact icon) */}
       {!isOpen && (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          aria-label="Open ArthaChat Trading Coach"
-          className="fixed bottom-4 right-4 z-[9999] inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-emerald-500/40 dark:bg-slate-900 dark:text-white dark:shadow-black/60 dark:hover:border-emerald-400"
-        >
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 dark:bg-[#00D09C]" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 dark:bg-[#00D09C]" />
-          </span>
-          <Bot className="h-4 w-4 text-emerald-600 dark:text-[#00D09C]" />
-          <span>ArthaChat</span>
-          {liveDeskContext.audit.todayBreaches.length > 0 && (
-            <span className="rounded-full bg-red-600 px-1.5 py-0.5 font-num text-[10px] font-bold text-white">
-              !
-            </span>
+        <div className="fixed bottom-4 right-4 z-[9999] flex items-center gap-1.5">
+          {!launcherCompact && (
+            <button
+              type="button"
+              onClick={() => setLauncherCompact(true)}
+              aria-label="Collapse ArthaChat label"
+              title="Minimize ArthaChat pill"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow-md transition hover:text-slate-900 dark:border-slate-600/70 dark:bg-slate-900/95 dark:text-slate-400 dark:hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={() => setIsOpen(true)}
+            aria-label="Open ArthaChat Trading Coach"
+            title="Open ArthaChat Trading Coach"
+            className={`inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-white text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-emerald-500/40 dark:bg-slate-900 dark:text-white dark:shadow-black/60 dark:hover:border-emerald-400 ${
+              launcherCompact ? "h-10 w-10 justify-center p-0" : "px-3.5 py-2"
+            }`}
+          >
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 dark:bg-[#00D09C]" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 dark:bg-[#00D09C]" />
+            </span>
+            <Bot className="h-4 w-4 shrink-0 text-emerald-600 dark:text-[#00D09C]" />
+            {!launcherCompact && <span>ArthaChat</span>}
+            {!launcherCompact && liveDeskContext.audit.todayBreaches.length > 0 && (
+              <span className="rounded-full bg-red-600 px-1.5 py-0.5 font-num text-[10px] font-bold text-white">
+                !
+              </span>
+            )}
+          </button>
+        </div>
       )}
 
       {/* Drawer Backdrop & Responsive Container */}

@@ -221,7 +221,7 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
   return (
     <section className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
       {/* Card 1: Behavioral Tilt Risk (ML) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 hover:border-slate-300 dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] dark:hover:border-slate-600/80">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -353,7 +353,7 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
       </div>
 
       {/* Card 2: Zero-PII Blockchain Journal Proof */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 hover:border-slate-300 dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] dark:hover:border-slate-600/80">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">

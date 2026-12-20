@@ -17,10 +17,13 @@ import { AnalyticsCharts } from "./components/AnalyticsCharts";
 import { ArthaChat } from "./components/ArthaChat";
 import { AuthScreen } from "./components/AuthScreen";
 import { BrokerMatrix } from "./components/BrokerMatrix";
-import { BrokerPickerGate } from "./components/BrokerPickerGate";
 import { BrokerWorkspace } from "./components/BrokerWorkspace";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
-import { HeaderBar, type WorkspaceView } from "./components/HeaderBar";
+import {
+  HeaderBar,
+  type LayoutMode,
+  type WorkspaceView,
+} from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { KpiSummaryStrip } from "./components/KpiSummaryStrip";
 import { LedgerTable } from "./components/LedgerTable";
@@ -47,12 +50,13 @@ import {
 import { useBotStrategies } from "./hooks/useBotStrategies";
 import { supabase } from "./lib/supabaseClient";
 import { LandingPage } from "./pages/LandingPage";
-import type {
-  BoardTimeframe,
-  BrokerFilter,
-  BrokerName,
-  EnrichedLedgerEntry,
-  RiskRulesConfig,
+import {
+  BROKER_ORDER,
+  type BoardTimeframe,
+  type BrokerFilter,
+  type BrokerName,
+  type EnrichedLedgerEntry,
+  type RiskRulesConfig,
 } from "./types/trading";
 import { formatINR, getTodayIST } from "./utils/formatters";
 import {
@@ -77,6 +81,7 @@ import {
 
 const DEMO_GATE_KEY = "tradeledger_in_entered_demo";
 const BOARD_TIMEFRAME_KEY = "arthadesk_board_timeframe";
+const LAYOUT_MODE_KEY = "arthadesk_layout_mode";
 const DEFAULT_RISK_RULES: RiskRulesConfig = {
   enabled: true,
   maxDailyLoss: 1500,
@@ -173,12 +178,18 @@ export function App() {
   const [activeFilter, setActiveFilter] = useState<BrokerFilter>("ALL");
   const [selectedBroker, setSelectedBroker] = useState<BrokerName>("Groww");
   const [activeView, setActiveView] = useState<WorkspaceView>("OVERVIEW");
-  const [realConfirmedBrokers, setRealConfirmedBrokers] = useState<
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
+    try {
+      const saved = localStorage.getItem(LAYOUT_MODE_KEY);
+      if (saved === "single" || saved === "tabs") return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return "single";
+  });
+  const [selectedBrokerSubset, setSelectedBrokerSubset] = useState<
     BrokerName[]
-  >([]);
-  const [demoConfirmedBrokers, setDemoConfirmedBrokers] = useState<
-    BrokerName[]
-  >([]);
+  >(() => [...BROKER_ORDER]);
   const [calYear, setCalYear] = useState<number>(initYear);
   const [calMonth, setCalMonth] = useState<number>(initMonth - 1);
 
@@ -294,13 +305,43 @@ export function App() {
   };
 
   const effectiveMode: WorkspaceMode = user ? workspaceMode : "DEMO";
-  const activeConfirmedBrokers =
-    effectiveMode === "REAL" ? realConfirmedBrokers : demoConfirmedBrokers;
-  const isGateActive = activeConfirmedBrokers.length === 0;
+
+  const handleLayoutModeChange = (next: LayoutMode) => {
+    setLayoutMode(next);
+    try {
+      localStorage.setItem(LAYOUT_MODE_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleToggleSubsetBroker = (broker: BrokerName) => {
+    setSelectedBrokerSubset((prev) => {
+      if (prev.includes(broker)) {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter((item) => item !== broker);
+        if (activeFilter === broker) {
+          setActiveFilter("ALL");
+          if (layoutMode === "tabs" && activeView === "BROKER") {
+            setActiveView("OVERVIEW");
+          }
+        }
+        if (selectedBroker === broker) {
+          setSelectedBroker(next[0]);
+        }
+        return next;
+      }
+      return BROKER_ORDER.filter((b) => prev.includes(b) || b === broker);
+    });
+  };
+
+  const handleResetSubsetAll = () => {
+    setSelectedBrokerSubset([...BROKER_ORDER]);
+  };
 
   const allowedBrokerSet = useMemo(
-    () => new Set<BrokerName>(activeConfirmedBrokers),
-    [activeConfirmedBrokers],
+    () => new Set<BrokerName>(selectedBrokerSubset),
+    [selectedBrokerSubset],
   );
 
   const visibleBrokers = useMemo(
@@ -473,18 +514,12 @@ export function App() {
       // Ignore storage errors
     }
     setEnteredDemo(true);
-    setDemoConfirmedBrokers([]);
-    setActiveFilter("ALL");
-    setActiveView("OVERVIEW");
     setWorkspaceMode("DEMO");
     setEntryStage("DASHBOARD");
   };
 
   const handleLaunchDashboard = () => {
     if (user) {
-      setRealConfirmedBrokers([]);
-      setActiveFilter("ALL");
-      setActiveView("OVERVIEW");
       setWorkspaceMode("REAL");
       setEntryStage("DASHBOARD");
     } else {
@@ -500,45 +535,10 @@ export function App() {
         setEntryStage("AUTH");
         return;
       }
-      setRealConfirmedBrokers([]);
-      setActiveFilter("ALL");
-      setActiveView("OVERVIEW");
       setWorkspaceMode("REAL");
     } else {
-      setDemoConfirmedBrokers([]);
-      setActiveFilter("ALL");
-      setActiveView("OVERVIEW");
       setWorkspaceMode("DEMO");
     }
-  };
-
-  const handleConfirmGateBrokers = (chosen: BrokerName[]) => {
-    if (chosen.length === 0) return;
-    if (effectiveMode === "REAL") {
-      setRealConfirmedBrokers(chosen);
-    } else {
-      setDemoConfirmedBrokers(chosen);
-    }
-    setSelectedBroker(chosen[0]);
-    if (chosen.length === 1) {
-      setActiveFilter(chosen[0]);
-      setActiveView("BROKER");
-    } else {
-      setActiveFilter("ALL");
-      setActiveView("OVERVIEW");
-    }
-  };
-
-  const handleChangeBrokers = () => {
-    setDrawerOpen(false);
-    setSyncModalOpen(false);
-    if (effectiveMode === "REAL") {
-      setRealConfirmedBrokers([]);
-    } else {
-      setDemoConfirmedBrokers([]);
-    }
-    setActiveFilter("ALL");
-    setActiveView("OVERVIEW");
   };
 
   if (authLoading) {
@@ -640,7 +640,17 @@ export function App() {
   const handleSelectBrokerWorkspace = (broker: BrokerName) => {
     setSelectedBroker(broker);
     setActiveFilter(broker);
+    handleLayoutModeChange("tabs");
     setActiveView("BROKER");
+  };
+
+  const handleGlobalFilterChange = (filter: BrokerFilter) => {
+    setActiveFilter(filter);
+    if (filter !== "ALL") {
+      setSelectedBroker(filter);
+    } else if (layoutMode === "tabs" && activeView === "BROKER") {
+      setActiveView("OVERVIEW");
+    }
   };
 
   const handleViewChange = (view: WorkspaceView) => {
@@ -711,27 +721,31 @@ export function App() {
           onDismiss={handleDismissVerify}
         />
       )}
-      <div className="min-h-screen bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#0b0f17] dark:bg-none dark:text-slate-100">
+      <div className="min-h-screen bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#080d16] dark:bg-none dark:text-slate-100">
         <HeaderBar
-        gateMode={isGateActive}
-        confirmedBrokersCount={activeConfirmedBrokers.length}
+        layoutMode={layoutMode}
+        onLayoutModeChange={handleLayoutModeChange}
         activeView={activeView}
         onViewChange={handleViewChange}
+        activeFilter={activeFilter}
+        onFilterChange={handleGlobalFilterChange}
+        selectedBrokerSubset={selectedBrokerSubset}
+        onToggleSubsetBroker={handleToggleSubsetBroker}
+        onResetSubsetAll={handleResetSubsetAll}
         selectedBroker={selectedBroker}
         brokerStats={brokerStats}
         onSelectBrokerWorkspace={handleSelectBrokerWorkspace}
-        onChangeBrokers={handleChangeBrokers}
         user={user}
         isDemoMode={isDemoMode}
         workspaceMode={effectiveMode}
         onWorkspaceModeChange={handleWorkspaceModeChange}
         onOpenSyncGroww={() =>
           handleOpenSyncBroker(
-            activeView === "BROKER"
+            layoutMode === "tabs" && activeView === "BROKER"
               ? selectedBroker
               : activeFilter !== "ALL"
               ? activeFilter
-              : activeConfirmedBrokers[0] ?? "Groww",
+              : selectedBrokerSubset[0] ?? "Groww",
           )
         }
         onOpenQuickTrade={() => handleOpenQuickTrade()}
@@ -748,14 +762,7 @@ export function App() {
         isKillSwitchActive={killSwitchStatus.active}
       />
 
-      {isGateActive ? (
-        <BrokerPickerGate
-          key={effectiveMode}
-          onConfirm={handleConfirmGateBrokers}
-        />
-      ) : (
-      <>
-      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 pb-28 sm:px-6">
+      <main className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 pb-24 lg:px-6">
         {killSwitchStatus.active && (
           <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-rose-500/80 bg-rose-50 px-5 py-4 text-rose-900 shadow-lg shadow-rose-600/10 dark:border-rose-500/70 dark:bg-rose-950/70 dark:text-rose-100 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
@@ -839,22 +846,22 @@ export function App() {
         {workspaceMode === "REAL" &&
           Boolean(user) &&
           !dataLoading &&
-          activeView !== "BROKER" &&
+          !(layoutMode === "tabs" && activeView === "BROKER") &&
           visibleEntries.filter((e) => e.entry_type === "TRADE").length === 0 && (
-            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-500/30 dark:bg-slate-900/75 dark:shadow-none lg:flex-row lg:items-center">
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-500/35 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:flex-row lg:items-center">
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                   Welcome to Your Real Trading Desk
                 </h2>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                  Selected broker{activeConfirmedBrokers.length === 1 ? "" : "s"} ({activeConfirmedBrokers.join(", ")}) initialized with 0 trades. Sync a broker report, log a trade, or record starting capital to begin.
+                  Your broker accounts ({selectedBrokerSubset.join(", ")}) are ready at ₹0.00. Sync a broker report, log a trade, or record starting capital to begin.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() =>
-                    handleOpenSyncBroker(activeConfirmedBrokers[0] ?? "Groww")
+                    handleOpenSyncBroker(selectedBrokerSubset[0] ?? "Groww")
                   }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
                 >
@@ -864,7 +871,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => handleOpenQuickTrade()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Log Trade</span>
@@ -872,27 +879,35 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => handleOpenCapitalModal()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
-                  <ArrowDownUp className="h-3.5 w-3.5" />
+                  <ArrowDownUp className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
                   <span>Add Initial Capital (Deposit/Out)</span>
                 </button>
               </div>
             </div>
           )}
 
-        {activeView === "OVERVIEW" && (
-          <div className="space-y-4">
+        {/* SINGLE BOARD MODE (DEFAULT) */}
+        {layoutMode === "single" && (
+          <>
+            {/* 1. Full KPI Command Strip */}
+            <section id="section-overview" className="scroll-mt-32 space-y-4">
               <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Desk Overview · Combined ({activeConfirmedBrokers.join(", ")})
+                    Command Board ·{" "}
+                    {activeFilter === "ALL"
+                      ? selectedBrokerSubset.length === BROKER_ORDER.length
+                        ? "All Brokers Combined"
+                        : `Selected (${selectedBrokerSubset.join(", ")})`
+                      : activeFilter}
                   </span>
                 </div>
 
                 {/* Timeframe Board Switcher (Overall | Monthly | Weekly) + Inline Period Navigator */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700/80 dark:bg-slate-900">
                     {(
                       [
                         { id: "overall", label: "Overall" },
@@ -916,7 +931,7 @@ export function App() {
                   </div>
 
                   {timeframe === "monthly" && (
-                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700/80 dark:bg-slate-900">
                       <button
                         type="button"
                         onClick={() => handleStepMonth(-1)}
@@ -939,7 +954,7 @@ export function App() {
                       <button
                         type="button"
                         onClick={handleResetToCurrentMonth}
-                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                       >
                         This Month
                       </button>
@@ -947,7 +962,7 @@ export function App() {
                   )}
 
                   {timeframe === "weekly" && (
-                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700/80 dark:bg-slate-900">
                       <button
                         type="button"
                         onClick={() =>
@@ -976,7 +991,7 @@ export function App() {
                         onClick={() =>
                           setWeekStartISO(getMondayOfDateISO(getTodayIST()))
                         }
-                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                       >
                         This Week
                       </button>
@@ -984,23 +999,252 @@ export function App() {
                   )}
                 </div>
               </div>
-            <KpiSummaryStrip
-              kpi={kpi}
-              brokerStats={brokerStats}
-              activeFilter={activeFilter}
-              timeframe={timeframe}
-              periodBadgeLabel={periodBadgeLabel}
-              periodCapitalFlow={periodCapitalFlow}
-            />
-          </div>
+
+              <KpiSummaryStrip
+                kpi={kpi}
+                brokerStats={brokerStats}
+                activeFilter={activeFilter}
+                timeframe={timeframe}
+                periodBadgeLabel={periodBadgeLabel}
+                periodCapitalFlow={periodCapitalFlow}
+              />
+            </section>
+
+            {/* 2. Broker Cards Grid + Monthly/Weekly Boards */}
+            <div id="section-brokers" className="scroll-mt-32 space-y-4">
+              <BrokerMatrix
+                stats={brokerStats}
+                activeFilter={activeFilter}
+                onToggleBrokerFilter={(b) =>
+                  handleGlobalFilterChange(activeFilter === b ? "ALL" : b)
+                }
+                onOpenBrokerFocus={handleSelectBrokerWorkspace}
+                onUpdateMargin={updateBrokerMargin}
+                onSyncBroker={handleOpenSyncBroker}
+                periodBadgeLabel={periodBadgeLabel}
+              />
+
+              {timeframe === "monthly" && (
+                <MonthlyBoardStrip
+                  summary={monthlyBoardSummary}
+                  onSelectWeek={(ws) => {
+                    setWeekStartISO(ws);
+                    handleTimeframeChange("weekly");
+                  }}
+                />
+              )}
+
+              {timeframe === "weekly" && (
+                <WeeklyBoardPanel
+                  summary={weeklyBoardSummary}
+                  onSelectDay={handleOpenDayDrawer}
+                />
+              )}
+            </div>
+
+            {/* 3. Interactive Visual Analytics Row (Equity Curve 8 cols + Monthly P&L 4 cols) */}
+            <div id="section-charts" className="scroll-mt-32">
+              <AnalyticsCharts
+                equityCurve={equityCurve}
+                monthlyPnl={monthlyPnl}
+                segmentBreakdown={segmentBreakdown}
+                strategyPerformance={strategyPerformance}
+                mistakeCosts={mistakeCosts}
+                expiryComparison={expiryComparison}
+                brokerStats={brokerStats}
+                activeFilter={activeFilter}
+                layoutSection="CHARTS_ONLY"
+              />
+            </div>
+
+            {/* 4. Full Monthly Trading Calendar */}
+            <div id="section-calendar" className="scroll-mt-32">
+              <TradingCalendar
+                year={calYear}
+                month={calMonth}
+                onMonthChange={(y, m) => {
+                  setCalYear(y);
+                  setCalMonth(m);
+                }}
+                dailyMap={dailyMap}
+                activeFilter={activeFilter}
+                selectedDate={drawerOpen ? drawerDate : null}
+                onSelectDate={handleOpenDayDrawer}
+                onSharePnlCard={() => handleOpenShareCard("MONTH")}
+              />
+            </div>
+
+            {/* 5. Deep Performance & Discipline Breakdown */}
+            <div id="section-analytics" className="scroll-mt-32">
+              <AnalyticsCharts
+                equityCurve={equityCurve}
+                monthlyPnl={monthlyPnl}
+                segmentBreakdown={segmentBreakdown}
+                strategyPerformance={strategyPerformance}
+                mistakeCosts={mistakeCosts}
+                expiryComparison={expiryComparison}
+                brokerStats={brokerStats}
+                activeFilter={activeFilter}
+                layoutSection="DEEP_ONLY"
+              />
+            </div>
+
+            {/* 6. AI/ML & Blockchain Integrity Row */}
+            <div id="section-ml-proof" className="scroll-mt-32">
+              <ProofVerifyBadge
+                entries={scopedProofEntries}
+                riskRules={riskRules}
+                todayIST={todayIST}
+                periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+                isRealDeskActive={isRealDeskActive}
+                supabase={supabase}
+                userId={user?.id}
+              />
+            </div>
+
+            {/* 7. Full Interactive Running Balance Ledger */}
+            <div id="section-ledger" className="scroll-mt-32">
+              <LedgerTable
+                enrichedEntries={enrichedEntries}
+                activeFilter={activeFilter}
+                availableBrokers={selectedBrokerSubset}
+                onEditEntry={handleEditEntry}
+                onDeleteEntry={deleteEntry}
+                onOpenTaxReport={() => setTaxReportModalOpen(true)}
+              />
+            </div>
+          </>
         )}
 
-        {activeView === "OVERVIEW" && (
+        {/* MULTI-TAB MODE */}
+        {layoutMode === "tabs" && activeView === "OVERVIEW" && (
           <>
+            <div className="space-y-4">
+              <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Desk Overview ·{" "}
+                    {activeFilter === "ALL"
+                      ? selectedBrokerSubset.length === BROKER_ORDER.length
+                        ? "All Brokers Combined"
+                        : `Selected (${selectedBrokerSubset.join(", ")})`
+                      : activeFilter}
+                  </span>
+                </div>
+
+                {/* Timeframe Board Switcher (Overall | Monthly | Weekly) + Inline Period Navigator */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700/80 dark:bg-slate-900">
+                    {(
+                      [
+                        { id: "overall", label: "Overall" },
+                        { id: "monthly", label: "Monthly" },
+                        { id: "weekly", label: "Weekly" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleTimeframeChange(opt.id)}
+                        className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                          timeframe === opt.id
+                            ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-emerald-300"
+                            : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {timeframe === "monthly" && (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700/80 dark:bg-slate-900">
+                      <button
+                        type="button"
+                        onClick={() => handleStepMonth(-1)}
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        aria-label="Previous Month"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="font-num tabular-nums min-w-[110px] text-center font-semibold text-slate-800 dark:text-slate-200">
+                        {monthRangeInfo.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleStepMonth(1)}
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        aria-label="Next Month"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResetToCurrentMonth}
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                      >
+                        This Month
+                      </button>
+                    </div>
+                  )}
+
+                  {timeframe === "weekly" && (
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700/80 dark:bg-slate-900">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeekStartISO((prev) => addDaysISO(prev, -7))
+                        }
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        aria-label="Previous Week"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="font-num tabular-nums min-w-[138px] text-center font-semibold text-slate-800 dark:text-slate-200">
+                        {formatWeekRangeLabel(weekStartISO)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeekStartISO((prev) => addDaysISO(prev, 7))
+                        }
+                        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                        aria-label="Next Week"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeekStartISO(getMondayOfDateISO(getTodayIST()))
+                        }
+                        className="ml-0.5 rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                      >
+                        This Week
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <KpiSummaryStrip
+                kpi={kpi}
+                brokerStats={brokerStats}
+                activeFilter={activeFilter}
+                timeframe={timeframe}
+                periodBadgeLabel={periodBadgeLabel}
+                periodCapitalFlow={periodCapitalFlow}
+              />
+            </div>
+
             <BrokerMatrix
               stats={brokerStats}
               activeFilter={activeFilter}
-              onSelectBroker={handleSelectBrokerWorkspace}
+              onToggleBrokerFilter={(b) =>
+                handleGlobalFilterChange(activeFilter === b ? "ALL" : b)
+              }
+              onOpenBrokerFocus={handleSelectBrokerWorkspace}
+              onUpdateMargin={updateBrokerMargin}
               onSyncBroker={handleOpenSyncBroker}
               periodBadgeLabel={periodBadgeLabel}
             />
@@ -1022,20 +1266,6 @@ export function App() {
               />
             )}
 
-            <TradingCalendar
-              year={calYear}
-              month={calMonth}
-              onMonthChange={(y, m) => {
-                setCalYear(y);
-                setCalMonth(m);
-              }}
-              dailyMap={dailyMap}
-              activeFilter={activeFilter}
-              selectedDate={drawerOpen ? drawerDate : null}
-              onSelectDate={handleOpenDayDrawer}
-              onSharePnlCard={() => handleOpenShareCard("MONTH")}
-            />
-
             <AnalyticsCharts
               equityCurve={equityCurve}
               monthlyPnl={monthlyPnl}
@@ -1045,30 +1275,12 @@ export function App() {
               expiryComparison={expiryComparison}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
-            />
-
-            <ProofVerifyBadge
-              entries={scopedProofEntries}
-              riskRules={riskRules}
-              todayIST={todayIST}
-              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "Combined Selected" : activeFilter}`}
-              isRealDeskActive={isRealDeskActive}
-              supabase={supabase}
-              userId={user?.id}
-            />
-
-            <LedgerTable
-              enrichedEntries={enrichedEntries}
-              activeFilter={activeFilter}
-              availableBrokers={activeConfirmedBrokers}
-              onEditEntry={handleEditEntry}
-              onDeleteEntry={deleteEntry}
-              onOpenTaxReport={() => setTaxReportModalOpen(true)}
+              layoutSection="CHARTS_ONLY"
             />
           </>
         )}
 
-        {activeView === "BROKER" && brokerStats.length > 0 && (
+        {layoutMode === "tabs" && activeView === "BROKER" && brokerStats.length > 0 && (
           <BrokerWorkspace
             brokerName={selectedBroker}
             brokerStat={
@@ -1100,8 +1312,6 @@ export function App() {
             isRealDeskActive={isRealDeskActive}
             supabase={supabase}
             userId={user?.id}
-            singleBrokerMode={activeConfirmedBrokers.length === 1}
-            onChangeBrokers={handleChangeBrokers}
             onBackToOverview={() => handleViewChange("OVERVIEW")}
             onUpdateMargin={updateBrokerMargin}
             onSyncBroker={handleOpenSyncBroker}
@@ -1114,7 +1324,7 @@ export function App() {
           />
         )}
 
-        {activeView === "CALENDAR" && (
+        {layoutMode === "tabs" && activeView === "CALENDAR" && (
           <TradingCalendar
             year={calYear}
             month={calMonth}
@@ -1124,15 +1334,15 @@ export function App() {
             }}
             dailyMap={dailyMap}
             activeFilter={activeFilter}
-            availableBrokers={activeConfirmedBrokers}
-            onBrokerFilterChange={setActiveFilter}
+            availableBrokers={selectedBrokerSubset}
+            onBrokerFilterChange={handleGlobalFilterChange}
             selectedDate={drawerOpen ? drawerDate : null}
             onSelectDate={handleOpenDayDrawer}
             onSharePnlCard={() => handleOpenShareCard("MONTH")}
           />
         )}
 
-        {activeView === "ANALYTICS" && (
+        {layoutMode === "tabs" && activeView === "ANALYTICS" && (
           <>
             <AnalyticsCharts
               equityCurve={equityCurve}
@@ -1143,13 +1353,14 @@ export function App() {
               expiryComparison={expiryComparison}
               brokerStats={brokerStats}
               activeFilter={activeFilter}
-              onBrokerFilterChange={setActiveFilter}
+              layoutSection="DEEP_ONLY"
+              onBrokerFilterChange={handleGlobalFilterChange}
             />
             <ProofVerifyBadge
               entries={scopedProofEntries}
               riskRules={riskRules}
               todayIST={todayIST}
-              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "Combined Selected" : activeFilter}`}
+              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
               isRealDeskActive={isRealDeskActive}
               supabase={supabase}
               userId={user?.id}
@@ -1157,11 +1368,11 @@ export function App() {
           </>
         )}
 
-        {activeView === "LEDGER" && (
+        {layoutMode === "tabs" && activeView === "LEDGER" && (
           <LedgerTable
             enrichedEntries={enrichedEntries}
             activeFilter={activeFilter}
-            availableBrokers={activeConfirmedBrokers}
+            availableBrokers={selectedBrokerSubset}
             onEditEntry={handleEditEntry}
             onDeleteEntry={deleteEntry}
             onOpenTaxReport={() => setTaxReportModalOpen(true)}
@@ -1251,7 +1462,7 @@ export function App() {
         isOpen={taxReportModalOpen}
         onClose={() => setTaxReportModalOpen(false)}
         enrichedEntries={enrichedEntries}
-        availableBrokers={activeConfirmedBrokers}
+        availableBrokers={selectedBrokerSubset}
         userEmail={user?.email}
       />
 
@@ -1287,8 +1498,6 @@ export function App() {
         onDeleteRule={botVault.deleteRule}
         onResetDefaultRules={botVault.resetDefaultRules}
       />
-      </>
-      )}
       </div>
     </>
   );

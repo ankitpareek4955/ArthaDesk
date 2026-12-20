@@ -191,7 +191,7 @@ export function BrokerWorkspace({
   return (
     <div className="space-y-6">
       {/* Broker Workspace Header Bar */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-3">
             {singleBrokerMode && onChangeBrokers ? (
@@ -226,7 +226,7 @@ export function BrokerWorkspace({
                   Primary
                 </span>
               )}
-              <span className="font-num tabular-nums rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+              <span className="font-num tabular-nums rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100">
                 {tradeCount} trade{tradeCount === 1 ? "" : "s"}
               </span>
             </div>
@@ -237,7 +237,7 @@ export function BrokerWorkspace({
             <button
               type="button"
               onClick={() => onSyncBroker(brokerName)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Sync {brokerName}</span>
@@ -255,7 +255,7 @@ export function BrokerWorkspace({
             <button
               type="button"
               onClick={() => onDepositOut(brokerName)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <ArrowDownUp className="h-3.5 w-3.5" />
               <span>Deposit / Out</span>
@@ -350,7 +350,7 @@ export function BrokerWorkspace({
               />
 
               {/* Scoped Broker Capital & Margin Detail Card */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-slate-900/75 dark:shadow-none">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-white/10">
                   <div className="flex items-center gap-2">
                     <span className={`h-2 w-2 rounded-full ${theme.dotBg}`} />
