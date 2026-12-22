@@ -30,6 +30,10 @@ import { LedgerTable } from "./components/LedgerTable";
 import { LotRiskCalcModal } from "./components/LotRiskCalcModal";
 import { MonthlyBoardStrip } from "./components/MonthlyBoardStrip";
 import {
+  ProfileDashboardModal,
+  type ProfileDashboardTab,
+} from "./components/ProfileDashboardModal";
+import {
   ProofVerifyBadge,
   PublicProofVerificationCard,
 } from "./components/ProofVerifyBadge";
@@ -67,6 +71,7 @@ import {
   buildMonthlyPnl,
   buildSegmentContribution,
   buildStrategyPerformance,
+  computeKpiSummary,
   enrichLedgerEntries,
 } from "./utils/ledgerAnalytics";
 import {
@@ -208,6 +213,9 @@ export function App() {
   const [riskRulesModalOpen, setRiskRulesModalOpen] = useState(false);
   const [lotCalcModalOpen, setLotCalcModalOpen] = useState(false);
   const [taxReportModalOpen, setTaxReportModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] =
+    useState<ProfileDashboardTab>("OVERVIEW");
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const [shareCardScope, setShareCardScope] =
     useState<ShareCardScope>("MONTH");
@@ -402,6 +410,11 @@ export function App() {
       calMonth,
       weekStartISO,
     ],
+  );
+
+  const accountOverallKpi = useMemo(
+    () => computeKpiSummary(brokers, entries, "ALL"),
+    [brokers, entries],
   );
 
   const dailyMap = useMemo(
@@ -759,6 +772,15 @@ export function App() {
         }}
         onOpenLotCalc={() => setLotCalcModalOpen(true)}
         onOpenRiskRules={() => setRiskRulesModalOpen(true)}
+        onOpenProfileDashboard={(tab) => {
+          setProfileModalTab(tab);
+          setProfileModalOpen(true);
+        }}
+        profileSummary={{
+          netPnl: accountOverallKpi.netTradingPnl,
+          tradeCount: accountOverallKpi.tradeCount,
+          balance: accountOverallKpi.currentTotalBalance,
+        }}
         isKillSwitchActive={killSwitchStatus.active}
       />
 
@@ -1476,6 +1498,32 @@ export function App() {
         weekStartISO={weekStartISO}
         focusDate={shareFocusDate}
         initialScope={shareCardScope}
+      />
+
+      <ProfileDashboardModal
+        isOpen={profileModalOpen}
+        initialTab={profileModalTab}
+        onClose={() => setProfileModalOpen(false)}
+        user={user}
+        supabase={supabase}
+        workspaceMode={effectiveMode}
+        layoutMode={layoutMode}
+        brokers={brokers}
+        entries={entries}
+        riskRules={riskRules}
+        isKillSwitchActive={killSwitchStatus.active}
+        onWorkspaceModeChange={handleWorkspaceModeChange}
+        onLayoutModeChange={handleLayoutModeChange}
+        onOpenBrokerFocus={handleSelectBrokerWorkspace}
+        onSyncBroker={handleOpenSyncBroker}
+        onLogTrade={(b) => handleOpenQuickTrade(b)}
+        onOpenRiskRules={() => setRiskRulesModalOpen(true)}
+        onOpenTaxReport={() => setTaxReportModalOpen(true)}
+        onOpenImportModal={() => setImportModalOpen(true)}
+        onSignOut={async () => {
+          await signOut();
+          setEntryStage("LANDING");
+        }}
       />
 
       <ArthaChat
