@@ -11,6 +11,8 @@ declare const process: {
 
 const ALLOWED_ORIGINS = new Set([
   "http://localhost:5173",
+  "https://localhost",
+  "capacitor://localhost",
   "https://arthadesk.vercel.app",
   "https://arthadesk.in",
   "https://arthadesk.com",

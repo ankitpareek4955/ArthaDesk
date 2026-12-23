@@ -526,6 +526,40 @@ async function callGroqWithDiscovery(params: {
   throw lastErr instanceof Error ? lastErr : new Error("Groq call failed.");
 }
 
+const CHAT_ALLOWED_ORIGINS = new Set([
+  "http://localhost:5173",
+  "https://localhost",
+  "capacitor://localhost",
+  "https://arthadesk.vercel.app",
+  "https://arthadesk.in",
+  "https://arthadesk.com",
+]);
+
+function chatCorsHeaders(request: Request): Record<string, string> {
+  const origin = (request.headers.get("origin") || "").trim();
+  const allowedOrigin = CHAT_ALLOWED_ORIGINS.has(origin)
+    ? origin
+    : "https://arthadesk.vercel.app";
+
+  return {
+    "Access-Control-Allow-Origin": allowedOrigin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    Vary: "Origin",
+  };
+}
+
+function jsonChatCors(
+  request: Request,
+  body: unknown,
+  status = 200,
+): Response {
+  return Response.json(body, {
+    status,
+    headers: chatCorsHeaders(request),
+  });
+}
+
 function cleanEnvKey(raw?: string): string {
   return (raw || "")
     .trim()
@@ -533,8 +567,12 @@ function cleanEnvKey(raw?: string): string {
     .trim();
 }
 
-export async function GET() {
-  return Response.json({
+export async function OPTIONS(request: Request) {
+  return new Response(null, { status: 204, headers: chatCorsHeaders(request) });
+}
+
+export async function GET(request: Request) {
+  return jsonChatCors(request, {
     ok: true,
     service: "arthadesk-chat-api",
     hasServerGeminiKey: Boolean(cleanEnvKey(process.env.GEMINI_API_KEY)),
@@ -557,9 +595,10 @@ export async function POST(request: Request) {
     const history = Array.isArray(body.history) ? body.history : [];
 
     if (!userText || !systemPrompt) {
-      return Response.json(
+      return jsonChatCors(
+        request,
         { error: "Missing userText or systemPrompt." },
-        { status: 400 },
+        400,
       );
     }
 
@@ -591,9 +630,10 @@ export async function POST(request: Request) {
     }
 
     if (!resolvedKey) {
-      return Response.json(
+      return jsonChatCors(
+        request,
         { error: "No API key configured for selected provider." },
-        { status: 400 },
+        400,
       );
     }
 
@@ -614,18 +654,19 @@ export async function POST(request: Request) {
           signal: controller.signal,
         });
 
-    return Response.json({
+    return jsonChatCors(request, {
       ...result,
       provider: effectiveProvider,
     });
   } catch (err) {
     console.error("ArthaChat /api/chat error:", err);
     const status = err instanceof UpstreamHttpError ? err.status : 500;
-    return Response.json(
+    return jsonChatCors(
+      request,
       {
         error: err instanceof Error ? err.message : "Server chat failure.",
       },
-      { status },
+      status,
     );
   } finally {
     clearTimeout(timeout);

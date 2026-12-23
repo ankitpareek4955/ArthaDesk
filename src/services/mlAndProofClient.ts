@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getServerApiBase } from "../utils/nativePlatform";
 
 export interface TiltFeaturesPayload {
   loss_streak: number;
@@ -128,8 +129,8 @@ export function resolveMlApiUrl(): string | null {
 }
 
 function getApiBase(): string {
-  // Always resolve against current origin so /api/proof routes cleanly on Vercel & Vite dev
-  return "";
+  // Web keeps same-origin `/api/proof`; Capacitor native routes to Vercel deployment.
+  return getServerApiBase();
 }
 
 async function fetchWithTimeout(

@@ -18,6 +18,7 @@ import {
   computeBrokerStats,
 } from "./ledgerAnalytics";
 import { getMondayOfDateISO, getWeekEndISO } from "./timeframeBoards";
+import { getServerApiBase } from "./nativePlatform";
 
 export interface MatchedStrategyStats {
   tradeCount: number;
@@ -1216,7 +1217,7 @@ export async function fetchServerChatStatus(): Promise<ServerChatStatus> {
   }
 
   try {
-    const res = await fetch("/api/chat", { method: "GET" });
+    const res = await fetch(`${getServerApiBase()}/api/chat`, { method: "GET" });
     const contentType = res.headers.get("content-type") || "";
     if (!res.ok || !contentType.includes("application/json")) {
       return { hasServerGeminiKey: false, hasServerGroqKey: false };
@@ -1249,7 +1250,7 @@ async function tryVercelChatBackend(params: {
   }, 32000);
 
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch(`${getServerApiBase()}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,

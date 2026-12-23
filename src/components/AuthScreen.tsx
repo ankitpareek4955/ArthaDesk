@@ -15,9 +15,11 @@ import {
   User as UserIcon,
   X,
 } from "lucide-react";
+import { Browser } from "@capacitor/browser";
 import { useTheme } from "../context/ThemeContext";
 import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
 import type { BrokerName } from "../types/trading";
+import { isNativeApp } from "../utils/nativePlatform";
 
 const AUTH_TIMEOUT_MS = 15000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -353,6 +355,27 @@ export function AuthScreen({
     setError("");
     setNotice("");
     try {
+      if (isNativeApp()) {
+        const { data, error: err } = await withAuthTimeout(
+          supabase.auth.signInWithOAuth({
+            provider: "google",
+            options: {
+              redirectTo: "com.arthadesk.app://auth-callback",
+              skipBrowserRedirect: true,
+            },
+          }),
+          "Google sign-in",
+        );
+        if (err) throw err;
+        if (data?.url) {
+          await Browser.open({
+            url: data.url,
+            toolbarColor: "#080D16",
+          });
+        }
+        return;
+      }
+
       const redirectTo = getSubpathRedirectUrl();
       const { error: err } = await withAuthTimeout(
         supabase.auth.signInWithOAuth({

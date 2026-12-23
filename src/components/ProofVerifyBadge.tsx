@@ -30,6 +30,11 @@ import {
   buildAnchorPayloadFromEntries,
   buildTiltInputFromLedger,
 } from "../utils/mlProofAdapters";
+import {
+  getServerApiBase,
+  isNativeApp,
+  openExternalUrl,
+} from "../utils/nativePlatform";
 
 interface ProofVerifyBadgeProps {
   entries: EnrichedLedgerEntry[];
@@ -195,7 +200,10 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
   };
 
   const handleCopyVerifyLink = async (proofId: string) => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}?verify=${proofId}`;
+    const base = isNativeApp()
+      ? `${getServerApiBase() || "https://arthadesk.vercel.app"}/`
+      : `${window.location.origin}${window.location.pathname}`;
+    const shareUrl = `${base}?verify=${proofId}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedId(proofId);
@@ -464,20 +472,28 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
                     <Copy className="h-3 w-3" />
                     {copiedId === proof.id ? "Copied" : "Link"}
                   </button>
-                  {proof.tx_hash && (
-                    <a
-                      href={
-                        proof.chain_id === 137
-                          ? `https://polygonscan.com/tx/${proof.tx_hash}`
-                          : `https://amoy.polygonscan.com/tx/${proof.tx_hash}`
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
-                    >
-                      Tx <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                  {proof.tx_hash && (() => {
+                    const txUrl =
+                      proof.chain_id === 137
+                        ? `https://polygonscan.com/tx/${proof.tx_hash}`
+                        : `https://amoy.polygonscan.com/tx/${proof.tx_hash}`;
+                    return (
+                      <a
+                        href={txUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => {
+                          if (isNativeApp()) {
+                            e.preventDefault();
+                            void openExternalUrl(txUrl);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
+                      >
+                        Tx <ExternalLink className="h-3 w-3" />
+                      </a>
+                    );
+                  })()}
                 </div>
               </div>
             ))}
@@ -692,6 +708,12 @@ export const PublicProofVerificationCard: React.FC<
                   href={data.explorerUrl}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={(e) => {
+                    if (isNativeApp() && data.explorerUrl) {
+                      e.preventDefault();
+                      void openExternalUrl(data.explorerUrl);
+                    }
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
                 >
                   View on PolygonScan <ExternalLink className="h-3.5 w-3.5" />

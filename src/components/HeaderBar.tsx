@@ -210,7 +210,7 @@ export function HeaderBar({
   const isCustomSubset = selectedBrokerSubset.length < BROKER_ORDER.length;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-700/60 dark:bg-[#080d16]/95">
+    <header className="safe-top-pad sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-700/60 dark:bg-[#080d16]/95">
       <div className="mx-auto w-full max-w-[1600px] px-4 lg:px-6">
         {/* Row 1: Brand + Workspace Mode + Full Desktop Command Actions */}
         <div className="flex h-14 items-center justify-between gap-2.5">

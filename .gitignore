@@ -23,3 +23,9 @@ ml-service/.venv/
 ml-service/__pycache__/
 ml-service/models/*.joblib
 blockchain/artifacts/
+
+# Android / Capacitor Secrets & Local Config
+android/local.properties
+*.jks
+*.keystore
+keystore.properties

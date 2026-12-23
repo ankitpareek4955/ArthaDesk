@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { App as CapApp } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
 import {
   AlertCircle,
   AlertOctagon,
@@ -53,6 +55,7 @@ import {
 } from "./hooks/useTradeLedger";
 import { useBotStrategies } from "./hooks/useBotStrategies";
 import { supabase } from "./lib/supabaseClient";
+import { isNativeApp } from "./utils/nativePlatform";
 import { LandingPage } from "./pages/LandingPage";
 import {
   BROKER_ORDER,
@@ -243,6 +246,147 @@ export function App() {
       // Ignore history errors
     }
   };
+
+  const nativeUiStateRef = useRef({
+    verifyProofId: null as string | null,
+    shareCardOpen: false,
+    taxReportModalOpen: false,
+    profileModalOpen: false,
+    lotCalcModalOpen: false,
+    riskRulesModalOpen: false,
+    syncModalOpen: false,
+    importModalOpen: false,
+    drawerOpen: false,
+    entryStage: "LANDING" as EntryStage,
+  });
+
+  nativeUiStateRef.current = {
+    verifyProofId,
+    shareCardOpen,
+    taxReportModalOpen,
+    profileModalOpen,
+    lotCalcModalOpen,
+    riskRulesModalOpen,
+    syncModalOpen,
+    importModalOpen,
+    drawerOpen,
+    entryStage,
+  };
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+
+    const urlHandlePromise = CapApp.addListener(
+      "appUrlOpen",
+      async ({ url }) => {
+        if (!url) return;
+        try {
+          const parsed = new URL(url);
+          const verifyId = parsed.searchParams.get("verify")?.trim();
+          if (verifyId) {
+            setVerifyProofId(verifyId);
+          }
+
+          if (url.startsWith("com.arthadesk.app://auth-callback") && supabase) {
+            const code = parsed.searchParams.get("code");
+            const rawHash = parsed.hash.startsWith("#")
+              ? parsed.hash.slice(1)
+              : parsed.hash;
+            const hashParams = new URLSearchParams(
+              rawHash.includes("?")
+                ? rawHash.slice(rawHash.indexOf("?") + 1)
+                : rawHash,
+            );
+            const accessToken = hashParams.get("access_token");
+            const refreshToken = hashParams.get("refresh_token");
+
+            if (code) {
+              await supabase.auth.exchangeCodeForSession(code);
+              setWorkspaceMode("REAL");
+              setEntryStage("DASHBOARD");
+            } else if (accessToken && refreshToken) {
+              await supabase.auth.setSession({
+                access_token: accessToken,
+                refresh_token: refreshToken,
+              });
+              setWorkspaceMode("REAL");
+              setEntryStage("DASHBOARD");
+            }
+            await Browser.close().catch(() => undefined);
+          }
+        } catch {
+          // Ignore malformed deep links
+        }
+      },
+    );
+
+    const backHandlePromise = CapApp.addListener(
+      "backButton",
+      ({ canGoBack }) => {
+        const ui = nativeUiStateRef.current;
+        if (ui.verifyProofId) {
+          handleDismissVerify();
+          return;
+        }
+        if (ui.shareCardOpen) {
+          setShareCardOpen(false);
+          return;
+        }
+        if (ui.taxReportModalOpen) {
+          setTaxReportModalOpen(false);
+          return;
+        }
+        if (ui.profileModalOpen) {
+          setProfileModalOpen(false);
+          return;
+        }
+        if (ui.lotCalcModalOpen) {
+          setLotCalcModalOpen(false);
+          return;
+        }
+        if (ui.riskRulesModalOpen) {
+          setRiskRulesModalOpen(false);
+          return;
+        }
+        if (ui.syncModalOpen) {
+          setSyncModalOpen(false);
+          return;
+        }
+        if (ui.importModalOpen) {
+          setImportModalOpen(false);
+          return;
+        }
+        if (ui.drawerOpen) {
+          setDrawerOpen(false);
+          setEditingEntry(null);
+          return;
+        }
+
+        const backEvt = new CustomEvent("arthadesk:android-back", {
+          cancelable: true,
+        });
+        window.dispatchEvent(backEvt);
+        if (backEvt.defaultPrevented) {
+          return;
+        }
+
+        if (canGoBack) {
+          window.history.back();
+          return;
+        }
+        if (ui.entryStage === "AUTH") {
+          setEntryStage("LANDING");
+          return;
+        }
+        void CapApp.exitApp();
+      },
+    );
+
+    return () => {
+      void urlHandlePromise.then((h) => h.remove());
+      void backHandlePromise.then((h) => h.remove());
+    };
+  }, [setWorkspaceMode]);
 
   const [timeframe, setTimeframe] = useState<BoardTimeframe>(() => {
     try {

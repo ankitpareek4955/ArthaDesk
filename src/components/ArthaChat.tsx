@@ -219,6 +219,19 @@ export function ArthaChat({
   onResetDefaultRules,
 }: ArthaChatProps) {
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    const handleAndroidBack = (evt: Event) => {
+      if (isOpen) {
+        evt.preventDefault();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("arthadesk:android-back", handleAndroidBack);
+    return () => {
+      window.removeEventListener("arthadesk:android-back", handleAndroidBack);
+    };
+  }, [isOpen]);
   const [launcherCompact, setLauncherCompact] = useState(false);
   const [activeTab, setActiveTab] = useState<ArthaChatTab>("CHAT");
   const [showSettings, setShowSettings] = useState(false);
@@ -547,7 +560,7 @@ export function ArthaChat({
     <>
       {/* Bottom-Right Floating Launcher (collapsible to compact icon) */}
       {!isOpen && (
-        <div className="fixed bottom-4 right-4 z-[9999] flex items-center gap-1.5">
+        <div className="safe-bottom-offset fixed right-4 z-[9999] flex items-center gap-1.5">
           {!launcherCompact && (
             <button
               type="button"
@@ -596,7 +609,7 @@ export function ArthaChat({
           <aside
             role="dialog"
             aria-label="ArthaChat F&O Trading Coach"
-            className="fixed inset-x-0 bottom-0 flex h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-[#1E2430] dark:bg-[#0B0E14] sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:w-[440px] sm:max-w-full sm:rounded-none sm:border-l sm:border-t-0"
+            className="safe-bottom-pad fixed inset-x-0 bottom-0 flex h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-[#1E2430] dark:bg-[#0B0E14] sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:w-[440px] sm:max-w-full sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0"
           >
             {/* Header */}
             <div className="relative border-b border-slate-200 bg-slate-50/90 px-4 py-3 dark:border-[#1A1F29] dark:bg-[#0E121A]">
