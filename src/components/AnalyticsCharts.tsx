@@ -80,7 +80,7 @@ export function AnalyticsCharts({
     fontWeight: 600,
   };
 
-  const primaryEmerald = isDark ? "#00D09C" : "#059669";
+  const primaryEmerald = "#00B386";
 
   return (
     <section className="space-y-5">
@@ -111,7 +111,7 @@ export function AnalyticsCharts({
       {showCharts && (
       <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         {/* Combined Equity Curve (8 cols) */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] xl:col-span-8">
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 transition-colors duration-200 dark:border-white/[0.08] dark:bg-[#151B23] xl:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -206,7 +206,7 @@ export function AnalyticsCharts({
         </div>
 
         {/* Monthly P&L Bar Chart (4 cols) */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] xl:col-span-4">
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 transition-colors duration-200 dark:border-white/[0.08] dark:bg-[#151B23] xl:col-span-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -255,7 +255,13 @@ export function AnalyticsCharts({
                     {monthlyPnl.map((m) => (
                       <Cell
                         key={m.monthKey}
-                        fill={m.netPnl >= 0 ? primaryEmerald : "#EF4444"}
+                        fill={
+                          m.netPnl >= 0
+                            ? primaryEmerald
+                            : isDark
+                            ? "#F26D5B"
+                            : "#EB5B3C"
+                        }
                       />
                     ))}
                   </Bar>

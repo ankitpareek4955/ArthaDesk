@@ -63,6 +63,7 @@ interface SyncBrokersModalProps {
   brokers: BrokerAccount[];
   brokerStats: BrokerStats[];
   initialBroker?: BrokerName;
+  initialTab?: SyncTab;
   entries: LedgerEntry[];
   workspaceMode: WorkspaceMode;
   vaultStrategies?: string[];
@@ -115,6 +116,7 @@ export function SyncGrowwModal({
   brokers,
   brokerStats,
   initialBroker = "Groww",
+  initialTab = "REPORT",
   entries,
   workspaceMode,
   vaultStrategies = [],
@@ -209,13 +211,14 @@ export function SyncGrowwModal({
   const [applyExtractedBalance, setApplyExtractedBalance] =
     useState<boolean>(false);
 
-  // Sync initialBroker whenever modal opens
+  // Sync initialBroker & initialTab whenever modal opens
   useEffect(() => {
     if (isOpen) {
       setSelectedBroker(initialBroker);
+      setTab(initialTab);
       setErrorMsg("");
     }
-  }, [isOpen, initialBroker]);
+  }, [isOpen, initialBroker, initialTab]);
 
   // Keep Snapshot availableCash / marginUsed synced with selected broker when switching pills
   useEffect(() => {

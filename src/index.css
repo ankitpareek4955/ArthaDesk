@@ -49,6 +49,26 @@
   bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
 }
 
+.mobile-fab-offset {
+  bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .mobile-fab-offset {
+    bottom: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

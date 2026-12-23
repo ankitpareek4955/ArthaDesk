@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Check, Edit3, Zap } from "lucide-react";
 import type { BrokerFilter, BrokerName, BrokerStats } from "../types/trading";
-import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
+import { formatINR, formatPct } from "../utils/formatters";
 import { BrokerBadge } from "./BrokerBadge";
 
 interface BrokerMatrixProps {
@@ -12,6 +12,7 @@ interface BrokerMatrixProps {
   onUpdateMargin?: (brokerId: string, margin: number) => Promise<void>;
   onSyncBroker?: (broker: BrokerName) => void;
   periodBadgeLabel?: string;
+  compactGrid?: boolean;
 }
 
 export function BrokerMatrix({
@@ -22,6 +23,7 @@ export function BrokerMatrix({
   onUpdateMargin,
   onSyncBroker,
   periodBadgeLabel,
+  compactGrid = false,
 }: BrokerMatrixProps) {
   // Show the expanded single-broker telemetry strip ONLY when a single broker is actively filtered
   const focusedBrokerStats =
@@ -51,20 +53,23 @@ export function BrokerMatrix({
     setEditingMargin(false);
   };
 
-  const gridColsClass =
-    stats.length <= 1
+  const gridColsClass = compactGrid
+    ? stats.length <= 1
       ? "grid-cols-1"
-      : stats.length === 2
-      ? "grid-cols-1 sm:grid-cols-2"
-      : stats.length === 3
-      ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
-      : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4";
+      : "grid-cols-1 sm:grid-cols-2"
+    : stats.length <= 1
+    ? "grid-cols-1"
+    : stats.length === 2
+    ? "grid-cols-1 sm:grid-cols-2"
+    : stats.length === 3
+    ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
+    : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4";
 
   return (
     <section className="space-y-4">
       {/* Expanded Single-Broker Strip (Hidden when All Brokers is selected) */}
       {focusedBrokerStats && (
-        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 px-5 py-4 shadow-sm dark:border-emerald-500/35 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:flex-row lg:items-center">
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#00B386]/35 bg-[#00B386]/[0.04] px-5 py-4 transition-colors duration-200 dark:border-[#00B386]/30 dark:bg-[#151B23] lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-3">
             <BrokerBadge
               broker={focusedBrokerStats.broker.broker_name}
@@ -171,7 +176,6 @@ export function BrokerMatrix({
       {/* Broker Cards Grid */}
       <div className={`grid gap-4 ${gridColsClass}`}>
         {stats.map((s) => {
-          const theme = BROKER_THEMES[s.broker.broker_name];
           const isSelected = activeFilter === s.broker.broker_name;
           const isPnlPositive = s.netPnl >= 0;
           const isZeroActivity =
@@ -189,12 +193,12 @@ export function BrokerMatrix({
                   ? "Click to reset to All Brokers"
                   : `Filter dashboard by ${s.broker.broker_name}`
               }
-              className={`cursor-pointer rounded-2xl border p-4 sm:p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] ${
+              className={`cursor-pointer rounded-2xl border p-4 sm:p-5 transition-colors duration-200 ${
                 isSelected
-                  ? "border-emerald-500 bg-white ring-1 ring-emerald-500/25 dark:border-emerald-400/60 dark:bg-slate-900 dark:ring-emerald-400/20"
+                  ? "border-[#00B386] bg-white ring-1 ring-[#00B386]/20 dark:border-[#00B386]/70 dark:bg-[#151B23]"
                   : isZeroActivity
-                  ? "border-slate-200/90 bg-white/90 hover:border-slate-300 hover:bg-white dark:border-slate-700/50 dark:bg-[#0f172a]/70 dark:hover:border-slate-600/80 dark:hover:bg-[#0f172a]/90"
-                  : `bg-white hover:border-slate-300 hover:shadow-md dark:bg-[#0f172a]/90 dark:hover:border-slate-600/80 ${theme.cardRing}`
+                  ? "border-[#E5E7EB] bg-white hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16]"
+                  : "border-[#E5E7EB] bg-white hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16]"
               }`}
             >
               <div className="flex items-center justify-between gap-2">

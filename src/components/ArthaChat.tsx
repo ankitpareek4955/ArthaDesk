@@ -558,9 +558,9 @@ export function ArthaChat({
 
   return (
     <>
-      {/* Bottom-Right Floating Launcher (compact circular FAB on mobile, collapsible pill on md+) */}
+      {/* Bottom-Right Floating Launcher (compact circular FAB above bottom nav on mobile, collapsible pill on md+) */}
       {!isOpen && (
-        <div className="safe-bottom-offset fixed right-4 z-[9999] flex items-center gap-1.5">
+        <div className="mobile-fab-offset fixed right-4 z-[9998] flex items-center gap-1.5">
           {!launcherCompact && (
             <button
               type="button"
