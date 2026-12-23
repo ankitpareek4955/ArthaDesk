@@ -84,6 +84,7 @@ interface HeaderBarProps {
   onOpenLotCalc: () => void;
   onOpenRiskRules: () => void;
   onOpenTaxReport?: () => void;
+  onOpenFeeProfiles?: () => void;
   onOpenCommandPalette: () => void;
   onOpenProfileDashboard?: (tab: ProfileDashboardTab) => void;
   profileSummary?: {
@@ -125,6 +126,7 @@ export function HeaderBar({
   onOpenLotCalc,
   onOpenRiskRules,
   onOpenTaxReport,
+  onOpenFeeProfiles,
   onOpenCommandPalette,
   onOpenProfileDashboard,
   profileSummary,
@@ -578,6 +580,21 @@ export function HeaderBar({
                         >
                           <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B7280] dark:text-[#8B949E]" />
                           <span>Export CA Tax Report (ITR-3)</span>
+                        </button>
+                      )}
+
+                      {onOpenFeeProfiles && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenFeeProfiles();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5 text-[#00B386]" />
+                          <span>Broker Fee Profiles</span>
                         </button>
                       )}
 
@@ -1404,6 +1421,20 @@ export function HeaderBar({
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B7280]" />
                   <span>Export CA Tax Report</span>
+                </button>
+              )}
+
+              {onOpenFeeProfiles && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSheetOpen(false);
+                    onOpenFeeProfiles();
+                  }}
+                  className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#00B386]" />
+                  <span>Broker Fee Profiles</span>
                 </button>
               )}
 

@@ -25,6 +25,12 @@ import {
   extractTupleKeyFromEntry,
 } from "../utils/importParsers";
 import { sortBrokersGrowwFirst } from "../utils/ledgerAnalytics";
+import {
+  clearOfflineTradeQueue,
+  enqueueOfflineTrade,
+  loadOfflineTradeQueue,
+  removeOfflineQueueItem,
+} from "../utils/offlineTradeQueue";
 
 const STORAGE_KEY = "tradeledger_in_demo_v1";
 
@@ -323,6 +329,10 @@ export function useTradeLedger() {
   );
 
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("REAL");
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+  const [offlineQueueCount, setOfflineQueueCount] = useState<number>(0);
 
   const [statusBanner, setStatusBanner] = useState<{
     type: "success" | "error" | "info";
@@ -566,6 +576,44 @@ export function useTradeLedger() {
         setDemoEntries((prev) => [...prev, created]);
         notify("success", `Logged ${input.entry_type.toLowerCase()} in Demo Preview.`);
         return created;
+      }
+
+      const isOfflineNow =
+        typeof navigator !== "undefined" && navigator.onLine === false;
+
+      if (isOfflineNow) {
+        const brokerLabel =
+          realBrokers.find((b) => b.id === input.broker_id)?.broker_name ??
+          "Groww";
+        const queued = enqueueOfflineTrade(user.id, brokerLabel, input);
+        setOfflineQueueCount(loadOfflineTradeQueue(user.id).length);
+        const optimistic: LedgerEntry = {
+          id: queued.queueId,
+          user_id: user.id,
+          broker_id: input.broker_id || primaryBroker?.id || "",
+          entry_date: input.entry_date,
+          entry_type: input.entry_type,
+          segment: input.segment,
+          gross_amount: Number(input.gross_amount.toFixed(2)),
+          charges: Number(input.charges.toFixed(2)),
+          net_amount,
+          margin_used: marginUsed,
+          strategy,
+          mistake_tag: mistakeTag,
+          is_expiry_day: isExpiryDay,
+          chart_image: input.chart_image ?? null,
+          tax_breakdown: input.tax_breakdown ?? null,
+          notes: input.notes,
+          tags: [...input.tags, "offline-queued"],
+          external_ref: queued.fingerprint,
+          created_at: queued.queuedAt,
+        };
+        setRealEntries((prev) => [...prev, optimistic]);
+        notify(
+          "info",
+          "Saved offline — queued to sync automatically when connectivity returns.",
+        );
+        return optimistic;
       }
 
       const { data: authData, error: authErr } = await supabase.auth.getUser();
@@ -926,9 +974,10 @@ export function useTradeLedger() {
           created_at: new Date().toISOString(),
         }));
         setDemoEntries((prev) => [...prev, ...created]);
+        const skippedCount = Math.max(0, rows.length - created.length);
         notify(
           "success",
-          `Imported ${created.length} trade(s) into Demo Preview.`,
+          `Imported ${created.length} trade(s), skipped ${skippedCount} duplicate(s) in Demo Preview.`,
         );
         return created.length;
       }
@@ -1084,9 +1133,10 @@ export function useTradeLedger() {
 
       const inserted = normalizeEntryRows((data ?? []) as LedgerEntry[]);
       setRealEntries((prev) => [...prev, ...inserted]);
+      const skippedCount = Math.max(0, rows.length - inserted.length);
       notify(
         "success",
-        `Imported ${inserted.length} new trade(s) to My Real Desk.`,
+        `Imported ${inserted.length} trade(s), skipped ${skippedCount} duplicate(s) to My Real Desk.`,
       );
       return inserted.length;
     },
@@ -1433,6 +1483,100 @@ export function useTradeLedger() {
     notify("info", "Demo Preview dataset reset to defaults.");
   }, [notify]);
 
+  const resetAllDeskData = useCallback(async () => {
+    if (workspaceMode === "DEMO" || !supabase || !user) {
+      const zeroBrokers = normalizeBrokerRows(DEMO_BROKERS).map((b) => ({
+        ...b,
+        initial_capital: 0,
+        margin_utilized: 0,
+      }));
+      setDemoBrokers(zeroBrokers);
+      setDemoEntries([]);
+      saveDemoState({ brokers: zeroBrokers, entries: [] });
+      clearOfflineTradeQueue(null);
+      setOfflineQueueCount(0);
+      notify("info", "Demo desk cleared to ₹0.00.");
+      return;
+    }
+
+    const { error: rpcErr } = await supabase.rpc("delete_my_desk_data");
+    if (rpcErr) {
+      // Fallback under owner RLS if hardening_migration.sql has not been applied
+      const { error: delErr } = await supabase
+        .from("ledger_entries")
+        .delete()
+        .eq("user_id", user.id);
+      if (delErr) throw delErr;
+
+      await supabase
+        .from("broker_accounts")
+        .update({ initial_capital: 0, margin_utilized: 0 })
+        .eq("user_id", user.id);
+    }
+
+    clearOfflineTradeQueue(user.id);
+    setOfflineQueueCount(0);
+    setRealEntries([]);
+    await fetchSupabaseData(user, true);
+    notify("info", "Cleared your Real Desk entries and reset broker balances.");
+  }, [workspaceMode, user, notify, fetchSupabaseData]);
+
+  const syncOfflineQueueNow = useCallback(async () => {
+    if (!supabase || !user || workspaceMode !== "REAL") return 0;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return 0;
+
+    const queued = loadOfflineTradeQueue(user.id);
+    setOfflineQueueCount(queued.length);
+    if (queued.length === 0) return 0;
+
+    let synced = 0;
+    for (const item of queued) {
+      try {
+        await addEntry(item.input);
+        removeOfflineQueueItem(user.id, item.queueId);
+        setRealEntries((prev) => prev.filter((e) => e.id !== item.queueId));
+        synced += 1;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.toLowerCase().includes("duplicate trade detected")) {
+          removeOfflineQueueItem(user.id, item.queueId);
+          setRealEntries((prev) => prev.filter((e) => e.id !== item.queueId));
+        }
+      }
+    }
+
+    setOfflineQueueCount(loadOfflineTradeQueue(user.id).length);
+    if (synced > 0) {
+      notify("success", `Synced ${synced} offline queued trade(s) to Supabase.`);
+    }
+    return synced;
+  }, [supabase, user, workspaceMode, addEntry, notify]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncOfflineQueueNow();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [syncOfflineQueueNow]);
+
+  useEffect(() => {
+    const uid = workspaceMode === "REAL" ? user?.id : null;
+    const queued = loadOfflineTradeQueue(uid);
+    setOfflineQueueCount(queued.length);
+    if (workspaceMode === "REAL" && user && isOnline && queued.length > 0) {
+      void syncOfflineQueueNow();
+    }
+  }, [workspaceMode, user, isOnline, syncOfflineQueueNow]);
+
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -1451,6 +1595,9 @@ export function useTradeLedger() {
     passwordRecoveryMode,
     clearPasswordRecovery: () => setPasswordRecoveryMode(false),
     dataLoading,
+    isOnline,
+    offlineQueueCount,
+    syncOfflineQueueNow,
     brokers,
     primaryBroker,
     entries,
@@ -1468,6 +1615,7 @@ export function useTradeLedger() {
     saveGrowwSnapshot: saveBrokerSnapshot,
     restoreBackupJSON,
     resetDemoData,
+    resetAllDeskData,
     signOut,
   };
 }

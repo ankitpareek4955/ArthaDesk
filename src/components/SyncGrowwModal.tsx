@@ -29,8 +29,10 @@ import {
   SEGMENTS,
   STRATEGY_PRESETS,
   type BrokerAccount,
+  type BrokerFeeProfile,
   type BrokerName,
   type BrokerStats,
+  type ImportColumnMapping,
   type LedgerEntry,
   type ParsedImportRow,
   type SegmentType,
@@ -54,6 +56,7 @@ import {
   extractTupleKeyFromEntry,
   parseBrokerReportFile,
   parseBrokerSnapshotText,
+  type InspectedBrokerSheet,
 } from "../utils/importParsers";
 import { preprocessImageForOcr } from "../utils/ocrImagePreprocessor";
 
@@ -67,6 +70,7 @@ interface SyncBrokersModalProps {
   entries: LedgerEntry[];
   workspaceMode: WorkspaceMode;
   vaultStrategies?: string[];
+  feeProfiles?: Record<BrokerName, BrokerFeeProfile>;
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
   onSaveSnapshot: (input: BrokerSnapshotInput) => Promise<void>;
   onSaveScreenshotTrade: (input: NewEntryInput) => Promise<unknown>;
@@ -120,6 +124,7 @@ export function SyncGrowwModal({
   entries,
   workspaceMode,
   vaultStrategies = [],
+  feeProfiles,
   onBulkImport,
   onSaveSnapshot,
   onSaveScreenshotTrade: _onSaveScreenshotTrade,
@@ -130,6 +135,13 @@ export function SyncGrowwModal({
   const [tab, setTab] = useState<SyncTab>("REPORT");
   const [dragActive, setDragActive] = useState(false);
   const [parsedRows, setParsedRows] = useState<ParsedImportRow[]>([]);
+  const [lastReportFile, setLastReportFile] = useState<File | null>(null);
+  const [inspectedSheet, setInspectedSheet] =
+    useState<InspectedBrokerSheet | null>(null);
+  const [mappingOverride, setMappingOverride] = useState<
+    Partial<ImportColumnMapping>
+  >({});
+  const [showColumnMapper, setShowColumnMapper] = useState(false);
   const [summaryMsg, setSummaryMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -445,8 +457,10 @@ export function SyncGrowwModal({
 
   const activeTheme = BROKER_THEMES[selectedBroker];
 
-  const handleFile = async (file: File | undefined) => {
-    if (!file) return;
+  const runFileParse = async (
+    file: File,
+    override?: Partial<ImportColumnMapping>,
+  ) => {
     setBusy(true);
     setErrorMsg("");
     try {
@@ -455,9 +469,20 @@ export function SyncGrowwModal({
         selectedBroker,
         selectedBrokerEntries,
         selectedBrokerId || undefined,
+        {
+          mappingOverride: override,
+          feeProfile: feeProfiles?.[selectedBroker],
+        },
       );
       setParsedRows(res.rows);
       setSummaryMsg(res.sheetSummary);
+      setInspectedSheet(res.inspected);
+      if (res.inspected && Object.keys(override ?? {}).length === 0) {
+        setMappingOverride(res.inspected.mapping);
+      }
+      if (res.rows.length === 0 && res.inspected) {
+        setShowColumnMapper(true);
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -468,6 +493,14 @@ export function SyncGrowwModal({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    setLastReportFile(file);
+    setMappingOverride({});
+    setShowColumnMapper(false);
+    await runFileParse(file);
   };
 
   const updateRowField = (
@@ -970,16 +1003,123 @@ export function SyncGrowwModal({
               </label>
 
               {summaryMsg && (
-                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs dark:border-[#1C212C] dark:bg-[#10131A]">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs dark:border-[#1C212C] dark:bg-[#10131A]">
                   <span className="text-slate-700 dark:text-slate-300">
                     {summaryMsg}
                   </span>
-                  <span className="font-num text-slate-500 dark:text-slate-400">
-                    <strong className="text-emerald-600 dark:text-[#00D09C]">
-                      {newRowCount} new
-                    </strong>{" "}
-                    · {dupRowCount} duplicate(s) skipped
-                  </span>
+                  <div className="flex items-center gap-3">
+                    {inspectedSheet && (
+                      <button
+                        type="button"
+                        onClick={() => setShowColumnMapper((v) => !v)}
+                        className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        {showColumnMapper ? "Hide Column Mapper" : "Column Mapping"}
+                      </button>
+                    )}
+                    <span className="font-num text-slate-500 dark:text-slate-400">
+                      <strong className="text-emerald-600 dark:text-[#00D09C]">
+                        {newRowCount} new
+                      </strong>{" "}
+                      · {dupRowCount} duplicate(s) skipped
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Compact CSV/XLSX Column Mapper Preview */}
+              {showColumnMapper && inspectedSheet && lastReportFile && (
+                <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 text-xs dark:border-indigo-500/30 dark:bg-indigo-500/[0.06]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        Column Mapping Preview ({inspectedSheet.sheetName})
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Reassign any column if {selectedBroker} changed export headers, then re-parse.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => runFileParse(lastReportFile, mappingOverride)}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      Re-Parse with Mapping
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(
+                      [
+                        { key: "symbolCol", label: "Symbol / Contract" },
+                        { key: "dateCol", label: "Trade / Sell Date" },
+                        { key: "grossPnlCol", label: "Gross P&L" },
+                        { key: "chargesCol", label: "Charges / Taxes" },
+                        { key: "qtyCol", label: "Quantity" },
+                        { key: "buyAvgCol", label: "Buy Avg" },
+                        { key: "sellAvgCol", label: "Sell Avg" },
+                        { key: "orderIdCol", label: "Order / Trade ID" },
+                      ] as const
+                    ).map(({ key, label }) => {
+                      const activeIdx =
+                        mappingOverride[key] ?? inspectedSheet.mapping[key];
+                      return (
+                        <div key={key}>
+                          <label className="mb-0.5 block text-[10px] font-medium text-slate-600 dark:text-slate-400">
+                            {label}
+                          </label>
+                          <select
+                            value={activeIdx}
+                            onChange={(e) =>
+                              setMappingOverride((prev) => ({
+                                ...prev,
+                                [key]: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 dark:border-[#222835] dark:bg-[#090B0F] dark:text-white"
+                          >
+                            <option value={-1}>(Unmapped)</option>
+                            {inspectedSheet.rawHeaders.map((hdr, idx) => (
+                              <option key={`${hdr}-${idx}`} value={idx}>
+                                {hdr || `Column ${idx + 1}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {inspectedSheet.sampleRows.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white dark:border-[#1E2430] dark:bg-[#090B0F]">
+                      <table className="w-full text-left text-[10px]">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-[#1E2430] dark:bg-[#10131A]">
+                          <tr>
+                            {inspectedSheet.rawHeaders.slice(0, 8).map((h, idx) => (
+                              <th key={idx} className="whitespace-nowrap px-2 py-1">
+                                {h || `Col ${idx + 1}`}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#191E28]">
+                          {inspectedSheet.sampleRows.slice(0, 3).map((sr, rIdx) => (
+                            <tr key={rIdx}>
+                              {sr.slice(0, 8).map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className="max-w-[140px] truncate whitespace-nowrap px-2 py-1 text-slate-700 dark:text-slate-300"
+                                >
+                                  {cell || "—"}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
 

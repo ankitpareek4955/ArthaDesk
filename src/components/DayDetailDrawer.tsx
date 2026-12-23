@@ -19,6 +19,8 @@ import {
   SEGMENTS,
   STRATEGY_PRESETS,
   type BrokerAccount,
+  type BrokerFeeProfile,
+  type BrokerName,
   type DailyCellSummary,
   type EnrichedLedgerEntry,
   type EntryType,
@@ -47,6 +49,7 @@ interface DayDetailDrawerProps {
   defaultBrokerId?: string;
   daySummary?: DailyCellSummary;
   vaultStrategies?: string[];
+  feeProfiles?: Record<BrokerName, BrokerFeeProfile>;
   onClose: () => void;
   onDateChange: (nextDate: string) => void;
   onSaveEntry: (input: NewEntryInput, editId?: string) => Promise<void>;
@@ -67,6 +70,7 @@ export function DayDetailDrawer({
   defaultBrokerId,
   daySummary,
   vaultStrategies = [],
+  feeProfiles,
   onClose,
   onDateChange,
   onSaveEntry,
@@ -213,6 +217,11 @@ export function DayDetailDrawer({
     daySummary?.holidayName,
   ]);
 
+  const selectedBrokerName = useMemo(() => {
+    const match = brokers.find((b) => b.id === brokerId);
+    return match?.broker_name ?? "Groww";
+  }, [brokers, brokerId]);
+
   const taxEstimate = useMemo(() => {
     const gross = Number(grossPnl) || 0;
     const margin = Number(marginUsed) || undefined;
@@ -222,8 +231,9 @@ export function DayDetailDrawer({
       grossPnl: gross,
       marginUsed: margin,
       turnoverOverride: turnover,
+      feeProfile: feeProfiles?.[selectedBrokerName],
     });
-  }, [segment, grossPnl, marginUsed, turnoverOverride]);
+  }, [segment, grossPnl, marginUsed, turnoverOverride, feeProfiles, selectedBrokerName]);
 
   const effectiveCharges =
     tab === "TRADE" && autoIndianTaxes
@@ -912,19 +922,37 @@ export function DayDetailDrawer({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs dark:border-[#191E28]">
-                  <span className="font-medium text-slate-600 dark:text-slate-300">
-                    Net Amount Won After Taxes
-                  </span>
-                  <span
-                    className={`font-num text-sm font-bold ${
-                      previewNetAfterTax >= 0
-                        ? "text-emerald-600 dark:text-[#00D09C]"
-                        : "text-red-600 dark:text-red-400"
-                    }`}
-                  >
-                    {formatINR(previewNetAfterTax, { showSign: true })}
-                  </span>
+                <div className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2.5 text-xs dark:border-[#191E28]">
+                  <div>
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      Gross P&amp;L
+                    </span>
+                    <span className="font-num tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                      {formatINR(grossNum, { showSign: true })}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      Charges Drag
+                    </span>
+                    <span className="font-num tabular-nums font-semibold text-amber-700 dark:text-amber-300">
+                      -{formatINR(effectiveCharges)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      Net P&amp;L
+                    </span>
+                    <span
+                      className={`font-num tabular-nums text-sm font-bold ${
+                        previewNetAfterTax >= 0
+                          ? "text-emerald-600 dark:text-[#00D09C]"
+                          : "text-red-600 dark:text-red-400"
+                      }`}
+                    >
+                      {formatINR(previewNetAfterTax, { showSign: true })}
+                    </span>
+                  </div>
                 </div>
               </div>
 

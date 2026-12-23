@@ -1,7 +1,9 @@
 import * as XLSX from "xlsx";
 import type {
+  BrokerFeeProfile,
   BrokerName,
   EnrichedLedgerEntry,
+  ImportColumnMapping,
   LedgerEntry,
   ParsedImportRow,
   SegmentType,
@@ -12,6 +14,54 @@ import { detectIndexSpec } from "./growwScreenshotParser";
 import { inferExpiryDay } from "./ledgerAnalytics";
 
 const round2 = (n: number) => Number((Number.isFinite(n) ? n : 0).toFixed(2));
+
+/**
+ * Deterministic trade deduplication fingerprint:
+ * - If `orderOrTradeId` is present: `fp:<broker>:<orderId>`
+ * - Else: `fp:<broker>:<symbol>:<side>:<timestampOrDate>:<qty>:<price>`
+ */
+export function computeTradeImportFingerprint(params: {
+  brokerName: BrokerName | string;
+  orderOrTradeId?: string | null;
+  symbol: string;
+  side?: string | null;
+  timestampOrDate: string;
+  quantity: number;
+  price: number;
+}): string {
+  const brokerSlug = String(params.brokerName || "groww")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_");
+  const rawOrderId = String(params.orderOrTradeId ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]+/g, "");
+  if (rawOrderId && rawOrderId !== "0" && rawOrderId !== "NA" && rawOrderId !== "-") {
+    return `fp_${brokerSlug}_id_${rawOrderId.slice(0, 64)}`;
+  }
+
+  const sym = normalizeSymbolForDedup(params.symbol || "TRADE");
+  const side = String(params.side || "ROUNDTRIP")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_");
+  const ts = String(params.timestampOrDate || "")
+    .trim()
+    .replace(/\s+/g, "T")
+    .slice(0, 24);
+  const qty = Math.round(Math.abs(Number(params.quantity) || 0));
+  const price = Number.isFinite(params.price) ? Math.abs(params.price).toFixed(2) : "0.00";
+  return `fp_${brokerSlug}_${sym}_${side}_${ts}_${qty}_${price}`;
+}
+
+export interface InspectedBrokerSheet {
+  sheetName: string;
+  headerRowIdx: number;
+  rawHeaders: string[];
+  sampleRows: string[][];
+  mapping: ImportColumnMapping;
+}
 
 function normalizeHeader(h: unknown): string {
   return String(h ?? "")
@@ -260,16 +310,206 @@ function pairTradebookFills(
 
 /**
  * Parses Groww, Zerodha Console, Upstox, or Angel One Excel/CSV P&L & Tradebook reports.
- * Handles multi-row metadata preambles and computes unified Indian F&O tax, margin, and lot-size metrics.
+ * Handles multi-row metadata preambles, deterministic import fingerprints, optional column overrides,
+ * and editable statutory fee profiles.
  */
+function detectSheetMapping(headers: string[]): ImportColumnMapping {
+  return {
+    dateCol: findColumnIndex(headers, [
+      "sell date",
+      "exit date",
+      "execution date",
+      "trade date",
+      "order execution time",
+      "buy sell date",
+      "date",
+      "entry date",
+    ]),
+    symbolCol: findColumnIndex(headers, [
+      "stock name",
+      "scrip contract",
+      "contract",
+      "scrip name",
+      "trading symbol",
+      "tradingsymbol",
+      "symbol",
+      "scrip",
+      "instrument",
+      "company name",
+    ]),
+    segmentCol: findColumnIndex(headers, [
+      "segment",
+      "exchange",
+      "product",
+      "instrument type",
+    ]),
+    grossPnlCol: findColumnIndex(headers, [
+      "realised p l",
+      "realized p l",
+      "realised pnl",
+      "realized pnl",
+      "gross p l",
+      "gross pnl",
+      "booked p l",
+      "booked pnl",
+      "profit loss",
+      "p l",
+      "pnl",
+    ]),
+    chargesCol: findColumnIndex(headers, [
+      "total charges",
+      "brokerage taxes",
+      "brokerage and taxes",
+      "charges taxes",
+      "taxes charges",
+      "charges",
+      "taxes",
+      "total tax",
+    ]),
+    qtyCol: findColumnIndex(headers, [
+      "quantity",
+      "qty",
+      "traded qty",
+      "net qty",
+    ]),
+    buyAvgCol: findColumnIndex(headers, [
+      "buy avg",
+      "buy rate",
+      "buy price",
+      "avg buy price",
+      "avg buy",
+    ]),
+    sellAvgCol: findColumnIndex(headers, [
+      "sell avg",
+      "sell rate",
+      "sell price",
+      "avg sell price",
+      "avg sell",
+    ]),
+    buyValCol: findColumnIndex(headers, [
+      "buy value",
+      "buy amount",
+      "buy amt",
+      "turnover",
+    ]),
+    sellValCol: findColumnIndex(headers, [
+      "sell value",
+      "sell amount",
+      "sell amt",
+    ]),
+    sideCol: findColumnIndex(headers, [
+      "trade type",
+      "transaction type",
+      "buy sell",
+      "side",
+    ]),
+    orderIdCol: findColumnIndex(headers, [
+      "order id",
+      "trade id",
+      "order no",
+      "trade no",
+      "exchange order id",
+      "fill id",
+    ]),
+  };
+}
+
+function locateHeaderRow(matrix: unknown[][]): {
+  headerRowIdx: number;
+  headers: string[];
+  rawHeaders: string[];
+} {
+  for (let i = 0; i < Math.min(35, matrix.length); i++) {
+    const rawCandidate = matrix[i].map((c) => String(c ?? "").trim());
+    const candidate = matrix[i].map(normalizeHeader);
+    const hasSymbol = candidate.some(
+      (h) =>
+        h.includes("symbol") ||
+        h.includes("stock name") ||
+        h.includes("scrip") ||
+        h.includes("contract") ||
+        h.includes("instrument") ||
+        h.includes("company"),
+    );
+    const hasMetric = candidate.some(
+      (h) =>
+        h.includes("p l") ||
+        h.includes("pnl") ||
+        h.includes("profit") ||
+        h.includes("date") ||
+        h.includes("buy value") ||
+        h.includes("buy avg") ||
+        h.includes("sell avg") ||
+        h.includes("trade type"),
+    );
+    if (hasSymbol && hasMetric) {
+      return { headerRowIdx: i, headers: candidate, rawHeaders: rawCandidate };
+    }
+  }
+  if (matrix.length > 0) {
+    const rawFirst = matrix[0].map((c) => String(c ?? "").trim());
+    return {
+      headerRowIdx: 0,
+      headers: matrix[0].map(normalizeHeader),
+      rawHeaders: rawFirst,
+    };
+  }
+  return { headerRowIdx: -1, headers: [], rawHeaders: [] };
+}
+
+export async function inspectBrokerReportFile(
+  file: File,
+): Promise<InspectedBrokerSheet | null> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: "array", cellDates: false });
+  const hasTradeLevelSheet = workbook.SheetNames.some((n) =>
+    /trade\s*level/i.test(n),
+  );
+  const targetSheets = hasTradeLevelSheet
+    ? workbook.SheetNames.filter(
+        (n) => !/contract\s*level|summary|overview/i.test(n),
+      )
+    : workbook.SheetNames;
+
+  for (const sheetName of targetSheets) {
+    const sheet = workbook.Sheets[sheetName];
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: "",
+    });
+    if (matrix.length === 0) continue;
+    const { headerRowIdx, headers, rawHeaders } = locateHeaderRow(matrix);
+    if (headerRowIdx === -1 || rawHeaders.length === 0) continue;
+    const sampleRows = matrix
+      .slice(headerRowIdx + 1, headerRowIdx + 6)
+      .map((r) => rawHeaders.map((_, idx) => String(r[idx] ?? "").trim()));
+    return {
+      sheetName,
+      headerRowIdx,
+      rawHeaders,
+      sampleRows,
+      mapping: detectSheetMapping(headers),
+    };
+  }
+  return null;
+}
+
 export async function parseBrokerReportFile(
   file: File,
   brokerName: BrokerName,
   existingEntries: LedgerEntry[],
   brokerId?: string,
+  options?: {
+    mappingOverride?: Partial<ImportColumnMapping>;
+    feeProfile?: Partial<BrokerFeeProfile> | null;
+  },
 ): Promise<{
   rows: ParsedImportRow[];
   sheetSummary: string;
+  totalParsed: number;
+  newCount: number;
+  duplicateCount: number;
+  inspected: InspectedBrokerSheet | null;
 }> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: "array", cellDates: false });
@@ -293,6 +533,7 @@ export async function parseBrokerReportFile(
   const parsedRows: ParsedImportRow[] = [];
   const sheetsProcessed: string[] = [];
   const fileRefCounts = new Map<string, number>();
+  let firstInspected: InspectedBrokerSheet | null = null;
 
   // Groww F&O P&L workbooks include both "Trade Level" and "Contract Level" summary sheets.
   // If a Trade Level sheet exists, skip summary sheets so trades aren't double-counted.
@@ -305,11 +546,13 @@ export async function parseBrokerReportFile(
       )
     : workbook.SheetNames;
 
-  const brokerSlug = brokerName.toLowerCase().replace(/\s+/g, "_");
   const brokerTag = `${brokerName.toLowerCase().replace(/\s+/g, "-")}-import`;
 
   const pushNormalizedRow = (params: {
     isoDate: string;
+    rawTimestamp?: string;
+    orderOrTradeId?: string;
+    sideLabel?: string;
     symbolRaw: string;
     rawSeg: string;
     qty: number;
@@ -362,6 +605,7 @@ export async function parseBrokerReportFile(
         segment,
         grossPnl: grossAmount,
         turnoverOverride: turnover > 0 ? turnover : undefined,
+        feeProfile: options?.feeProfile,
       }).total;
     }
 
@@ -381,8 +625,9 @@ export async function parseBrokerReportFile(
           ? round2(buyValue)
           : 0;
 
-    // Brokerage ₹40 per round-trip trade (₹20 buy + ₹20 sell), Govt Taxes = remainder
-    const brokerage = round2(40 * Math.max(1, tradeCount));
+    // Brokerage per order from editable profile (default ₹20/order -> ₹40 round-trip)
+    const perOrderFee = options?.feeProfile?.brokerage_per_order ?? 20;
+    const brokerage = round2(perOrderFee * 2 * Math.max(1, tradeCount));
     const govtTaxes = round2(Math.max(0, chargesRounded - brokerage));
 
     const taxBreakdown: TaxBreakdown = {
@@ -404,14 +649,26 @@ export async function parseBrokerReportFile(
     const qtyText = qtyRounded > 0 ? ` (Qty: ${qtyRounded})` : "";
     const notes = `${symbolRaw}${qtyText} — Imported ${brokerName} report`;
 
-    const symSlug = normalizeSymbolForDedup(symbolRaw);
-    const baseRef =
-      qtyRounded > 0 && (buyAvgRounded > 0 || sellAvgRounded > 0)
-        ? `import_${brokerSlug}_${isoDate}_${symSlug}_${buyAvgRounded.toFixed(2)}_${sellAvgRounded.toFixed(2)}_${qtyRounded}`
-        : `import_${brokerSlug}_${isoDate}_${symSlug}_${grossRounded.toFixed(2)}`;
-    const occ = (fileRefCounts.get(baseRef) ?? 0) + 1;
-    fileRefCounts.set(baseRef, occ);
-    const externalRef = `${baseRef}_${occ}`;
+    const primaryPrice =
+      buyAvgRounded > 0
+        ? buyAvgRounded
+        : sellAvgRounded > 0
+          ? sellAvgRounded
+          : grossRounded;
+    const baseFp = computeTradeImportFingerprint({
+      brokerName,
+      orderOrTradeId: params.orderOrTradeId,
+      symbol: symbolRaw,
+      side:
+        params.sideLabel ||
+        (buyAvgRounded > 0 && sellAvgRounded > 0 ? "ROUNDTRIP" : "PNL"),
+      timestampOrDate: params.rawTimestamp || isoDate,
+      quantity: qtyRounded,
+      price: primaryPrice,
+    });
+    const occ = (fileRefCounts.get(baseFp) ?? 0) + 1;
+    fileRefCounts.set(baseFp, occ);
+    const externalRef = occ > 1 ? `${baseFp}_${occ}` : baseFp;
 
     const tupleKey =
       qtyRounded > 0
@@ -428,7 +685,7 @@ export async function parseBrokerReportFile(
 
     const isDuplicate =
       existingSignatures.has(externalRef) ||
-      existingSignatures.has(baseRef) ||
+      existingSignatures.has(baseFp) ||
       existingSignatures.has(fallbackSig) ||
       (tupleKey !== null && existingTupleKeys.has(tupleKey));
 
@@ -470,83 +727,32 @@ export async function parseBrokerReportFile(
     });
     if (matrix.length === 0) continue;
 
-    // Scan first 35 rows to locate actual column header row (supports Zerodha/Groww/Upstox/Angel preambles)
-    let headerRowIdx = -1;
-    let headers: string[] = [];
-    for (let i = 0; i < Math.min(35, matrix.length); i++) {
-      const candidate = matrix[i].map(normalizeHeader);
-      const hasSymbol = candidate.some(
-        (h) =>
-          h.includes("symbol") ||
-          h.includes("stock name") ||
-          h.includes("scrip") ||
-          h.includes("contract") ||
-          h.includes("instrument") ||
-          h.includes("company"),
-      );
-      const hasMetric = candidate.some(
-        (h) =>
-          h.includes("p l") ||
-          h.includes("pnl") ||
-          h.includes("profit") ||
-          h.includes("date") ||
-          h.includes("buy value") ||
-          h.includes("buy avg") ||
-          h.includes("sell avg") ||
-          h.includes("trade type"),
-      );
-      if (hasSymbol && hasMetric) {
-        headerRowIdx = i;
-        headers = candidate;
-        break;
-      }
-    }
-
+    const { headerRowIdx, headers, rawHeaders } = locateHeaderRow(matrix);
     if (headerRowIdx === -1) continue;
     sheetsProcessed.push(sheetName);
 
-    const dateIdx = findColumnIndex(headers, [
-      "sell date",
-      "exit date",
-      "execution date",
-      "trade date",
-      "order execution time",
-      "buy sell date",
-      "date",
-      "entry date",
-    ]);
-    const symbolIdx = findColumnIndex(headers, [
-      "stock name",
-      "scrip contract",
-      "contract",
-      "scrip name",
-      "trading symbol",
-      "tradingsymbol",
-      "symbol",
-      "scrip",
-      "instrument",
-      "company name",
-    ]);
-    const segIdx = findColumnIndex(headers, [
-      "segment",
-      "exchange",
-      "product",
-      "instrument type",
-    ]);
+    const detected = detectSheetMapping(headers);
+    const mapping: ImportColumnMapping = {
+      ...detected,
+      ...(options?.mappingOverride ?? {}),
+    };
 
-    const grossIdx = findColumnIndex(headers, [
-      "realised p l",
-      "realized p l",
-      "realised pnl",
-      "realized pnl",
-      "gross p l",
-      "gross pnl",
-      "booked p l",
-      "booked pnl",
-      "profit loss",
-      "p l",
-      "pnl",
-    ]);
+    if (!firstInspected) {
+      firstInspected = {
+        sheetName,
+        headerRowIdx,
+        rawHeaders,
+        sampleRows: matrix
+          .slice(headerRowIdx + 1, headerRowIdx + 6)
+          .map((r) => rawHeaders.map((_, idx) => String(r[idx] ?? "").trim())),
+        mapping,
+      };
+    }
+
+    const dateIdx = mapping.dateCol;
+    const symbolIdx = mapping.symbolCol;
+    const segIdx = mapping.segmentCol;
+    const grossIdx = mapping.grossPnlCol;
     const netPnlFallbackIdx = findColumnIndex(headers, [
       "net realised p l",
       "net realized p l",
@@ -554,16 +760,8 @@ export async function parseBrokerReportFile(
       "net pnl",
     ]);
 
-    const chargesIdx = findColumnIndex(headers, [
-      "total charges",
-      "brokerage taxes",
-      "brokerage and taxes",
-      "charges taxes",
-      "taxes charges",
-      "charges",
-      "taxes",
-      "total tax",
-    ]);
+    const chargesIdx = mapping.chargesCol;
+    const orderIdIdx = mapping.orderIdCol;
 
     // Itemized statutory & brokerage columns (Zerodha Tax P&L / Console, Upstox, Angel One, Groww)
     const itemizedChargeIndices = headers
@@ -589,48 +787,17 @@ export async function parseBrokerReportFile(
       })
       .filter((idx) => idx !== -1);
 
-    const qtyIdx = findColumnIndex(headers, [
-      "quantity",
-      "qty",
-      "traded qty",
-      "net qty",
-    ]);
+    const qtyIdx = mapping.qtyCol;
     const buyQtyIdx = findColumnIndex(headers, ["buy qty", "buy quantity"]);
     const sellQtyIdx = findColumnIndex(headers, ["sell qty", "sell quantity"]);
 
-    const buyAvgIdx = findColumnIndex(headers, [
-      "buy avg",
-      "buy rate",
-      "buy price",
-      "avg buy price",
-      "avg buy",
-    ]);
-    const sellAvgIdx = findColumnIndex(headers, [
-      "sell avg",
-      "sell rate",
-      "sell price",
-      "avg sell price",
-      "avg sell",
-    ]);
-    const buyValIdx = findColumnIndex(headers, [
-      "buy value",
-      "buy amount",
-      "buy amt",
-      "turnover",
-    ]);
-    const sellValIdx = findColumnIndex(headers, [
-      "sell value",
-      "sell amount",
-      "sell amt",
-    ]);
+    const buyAvgIdx = mapping.buyAvgCol;
+    const sellAvgIdx = mapping.sellAvgCol;
+    const buyValIdx = mapping.buyValCol;
+    const sellValIdx = mapping.sellValCol;
 
     // Raw Tradebook format detection (Zerodha/Upstox/Angel Tradebook CSV: trade_type + price without P&L)
-    const tradeTypeIdx = findColumnIndex(headers, [
-      "trade type",
-      "transaction type",
-      "buy sell",
-      "side",
-    ]);
+    const tradeTypeIdx = mapping.sideCol;
     const tradePriceIdx = findColumnIndex(headers, [
       "price",
       "trade price",
@@ -746,9 +913,18 @@ export async function parseBrokerReportFile(
         buyValIdx >= 0 ? Math.abs(parseNumber(row[buyValIdx])) : 0;
       const sellValue =
         sellValIdx >= 0 ? Math.abs(parseNumber(row[sellValIdx])) : 0;
+      const orderOrTradeId =
+        orderIdIdx >= 0 ? String(row[orderIdIdx] ?? "").trim() : "";
+      const sideLabel =
+        tradeTypeIdx >= 0 ? String(row[tradeTypeIdx] ?? "").trim() : "";
+      const rawTimestamp =
+        dateIdx >= 0 ? String(row[dateIdx] ?? "").trim() : isoDate;
 
       pushNormalizedRow({
         isoDate,
+        rawTimestamp,
+        orderOrTradeId,
+        sideLabel,
         symbolRaw,
         rawSeg,
         qty,
@@ -763,12 +939,19 @@ export async function parseBrokerReportFile(
     }
   }
 
+  const newCount = parsedRows.filter((r) => !r.isDuplicate).length;
+  const duplicateCount = parsedRows.length - newCount;
+
   return {
     rows: parsedRows,
+    totalParsed: parsedRows.length,
+    newCount,
+    duplicateCount,
+    inspected: firstInspected,
     sheetSummary:
       sheetsProcessed.length > 0
-        ? `Parsed ${parsedRows.length} ${brokerName} row(s) from ${sheetsProcessed.join(", ")}`
-        : `No recognized ${brokerName} P&L / Tradebook headers found. Verify the file format.`,
+        ? `Parsed ${parsedRows.length} ${brokerName} row(s) (${newCount} new, ${duplicateCount} duplicate(s) skipped) from ${sheetsProcessed.join(", ")}`
+        : `No recognized ${brokerName} P&L / Tradebook headers found. Use Column Mapper below or verify the file format.`,
   };
 }
 

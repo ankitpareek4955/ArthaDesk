@@ -10,6 +10,7 @@ import {
   Plus,
   Share2,
   ShieldCheck,
+  Sliders,
   Zap,
 } from "lucide-react";
 import type {
@@ -35,6 +36,7 @@ interface DeskSidebarCardsProps {
   onOpenTaxReport: () => void;
   onOpenShareCard: () => void;
   onOpenRiskRules: () => void;
+  onOpenFeeProfiles?: () => void;
   onJumpToMlProof: () => void;
 }
 
@@ -59,6 +61,7 @@ export function DeskSidebarCards({
   onOpenTaxReport,
   onOpenShareCard,
   onOpenRiskRules,
+  onOpenFeeProfiles,
   onJumpToMlProof,
 }: DeskSidebarCardsProps) {
   const hasTrades = kpi.tradeCount > 0;
@@ -141,6 +144,18 @@ export function DeskSidebarCards({
       tintClass: "bg-emerald-500/10 text-[#00B386]",
       onClick: onOpenShareCard,
     },
+    ...(onOpenFeeProfiles
+      ? [
+          {
+            id: "tool-fees",
+            label: "Broker Fee Profiles",
+            sub: "Editable statutory rates & dates",
+            icon: Sliders,
+            tintClass: "bg-teal-500/10 text-[#00B386]",
+            onClick: onOpenFeeProfiles,
+          },
+        ]
+      : []),
   ];
 
   return (

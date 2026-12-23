@@ -50,15 +50,59 @@ jobs:
       - name: Sync Capacitor Android Project
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Android APK / AAB (Signed Release or Debug Fallback)
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
-          cd android
-          ./gradlew assembleDebug --no-daemon
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected. Decoding keystore to runner temp..."
+            KEYSTORE_PATH="${RUNNER_TEMP}/arthadesk-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            export RELEASE_STORE_FILE="$KEYSTORE_PATH"
+            export RELEASE_STORE_PASSWORD="$KEYSTORE_PASSWORD"
+            export RELEASE_KEY_ALIAS="$KEY_ALIAS"
+            export RELEASE_KEY_PASSWORD="$KEY_PASSWORD"
+            cd android
+            ./gradlew assembleRelease bundleRelease --no-daemon
+            rm -f "$KEYSTORE_PATH"
+            echo "RELEASE_BUILT=true" >> "$GITHUB_ENV"
+          else
+            echo "Release signing secrets not set. Building debug APK..."
+            cd android
+            ./gradlew assembleDebug --no-daemon
+            echo "RELEASE_BUILT=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cleanup Temp Keystore (if present)
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/arthadesk-release.jks"
 
       - name: Upload ArthaDesk Debug APK
+        if: env.RELEASE_BUILT != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ArthaDesk-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload ArthaDesk Signed Release APK
+        if: env.RELEASE_BUILT == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArthaDesk-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload ArthaDesk Play App Bundle (AAB)
+        if: env.RELEASE_BUILT == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArthaDesk-Play-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error

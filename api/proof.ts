@@ -4,6 +4,13 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { ethers } from "ethers";
+import {
+  checkEndpointRateLimit,
+  extractCallerIp,
+  readBoundedJson,
+  sanitizeTextInput,
+  validateSupabaseBearerJwt,
+} from "./_security";
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -276,6 +283,27 @@ export async function GET(request: Request) {
     return jsonWithCors(request, { error: "Invalid proof ID format." }, 400);
   }
 
+  const verifyRate = await checkEndpointRateLimit({
+    bucketKey: `proof_verify:${extractCallerIp(request)}`,
+    maxRequests: 60,
+    windowSeconds: 60,
+  });
+  if (!verifyRate.allowed) {
+    return Response.json(
+      {
+        error: `Rate limit exceeded. Retry in ${verifyRate.retryAfterSeconds}s.`,
+        retryAfterSeconds: verifyRate.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...corsHeaders(request),
+          "Retry-After": String(verifyRate.retryAfterSeconds),
+        },
+      },
+    );
+  }
+
   if (!adminSupabase) {
     return jsonWithCors(
       request,
@@ -432,28 +460,48 @@ export async function POST(request: Request) {
     );
   }
 
-  const authHeader = request.headers.get("authorization") || "";
-  const token = authHeader.toLowerCase().startsWith("bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-
-  if (!token) {
-    return jsonWithCors(request, { error: "Missing Bearer authorization token." }, 401);
+  const auth = await validateSupabaseBearerJwt(request);
+  if (!auth.ok) {
+    return jsonWithCors(request, { error: auth.error }, auth.status);
   }
 
-  const { data: userData, error: userErr } = await adminSupabase.auth.getUser(token);
-  if (userErr || !userData?.user) {
-    return jsonWithCors(
-      request,
-      { error: userErr?.message || "Invalid or expired Supabase session." },
-      401,
+  const anchorRate = await checkEndpointRateLimit({
+    bucketKey: `proof_anchor:${auth.user.id}`,
+    maxRequests: 10,
+    windowSeconds: 60,
+  });
+  if (!anchorRate.allowed) {
+    return Response.json(
+      {
+        error: `Rate limit exceeded. Wait ${anchorRate.retryAfterSeconds}s before anchoring another batch.`,
+        retryAfterSeconds: anchorRate.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...corsHeaders(request),
+          "Retry-After": String(anchorRate.retryAfterSeconds),
+        },
+      },
     );
   }
 
+  const parsedBody = await readBoundedJson<ProofAnchorRequestBody>(
+    request,
+    512 * 1024,
+  );
+  if (!parsedBody.ok) {
+    return jsonWithCors(request, { error: parsedBody.error }, parsedBody.status);
+  }
+
   try {
-    const body = (await request.json()) as ProofAnchorRequestBody;
-    const periodLabel = String(body.periodLabel || "Recent Trades").trim().slice(0, 64);
-    const schemaVersion = Math.max(1, Math.min(65535, Number(body.schemaVersion || 1)));
+    const body = parsedBody.data;
+    const periodLabel =
+      sanitizeTextInput(body.periodLabel, 64) || "Recent Trades";
+    const schemaVersion = Math.max(
+      1,
+      Math.min(65535, Number(body.schemaVersion || 1)),
+    );
     const rawTrades = Array.isArray(body.trades) ? body.trades : [];
 
     if (rawTrades.length < 1 || rawTrades.length > 500) {
@@ -498,7 +546,7 @@ export async function POST(request: Request) {
 
     const { error: insertProofErr } = await adminSupabase.from("trade_proofs").insert({
       id: proofId,
-      user_id: userData.user.id,
+      user_id: auth.user.id,
       period_label: periodLabel,
       trade_count: canonicalTrades.length,
       net_pnl: netPnl,
@@ -527,7 +575,7 @@ export async function POST(request: Request) {
       .from("trade_proof_snapshots")
       .insert({
         proof_id: proofId,
-        user_id: userData.user.id,
+        user_id: auth.user.id,
         salt,
         canonical_trades: canonicalTrades,
       });

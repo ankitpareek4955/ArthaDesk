@@ -26,6 +26,7 @@ import {
   parseBulkStrategiesText,
 } from "../data/arthaChatPlaybook";
 import type { WorkspaceMode } from "../hooks/useTradeLedger";
+import { supabase } from "../lib/supabaseClient";
 import type {
   ArthaChatLanguage,
   ArthaChatMessage,
@@ -105,6 +106,7 @@ interface ArthaChatProps {
   onUpdateRule: (index: number, nextText: string) => void;
   onDeleteRule: (index: number) => void;
   onResetDefaultRules: () => void;
+  onRequireSignIn?: () => void;
 }
 
 function loadInitialSettings(): ArthaChatSettings {
@@ -217,8 +219,13 @@ export function ArthaChat({
   onUpdateRule,
   onDeleteRule,
   onResetDefaultRules,
+  onRequireSignIn,
 }: ArthaChatProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState<{
+    type: "auth" | "rate";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     const handleAndroidBack = (evt: Event) => {
@@ -404,18 +411,41 @@ export function ArthaChat({
     setMessages(nextHistory);
     if (!overrideText) setChatInput("");
     setSending(true);
+    setCloudNotice(null);
 
     try {
-      const { reply, engineUsed, detectedModel, usedProvider } =
-        await runArthaChatTurn({
-          userText: raw,
-          history: nextHistory,
-          ctx: liveDeskContext,
-          strategies,
-          settings,
-          onSaveStrategyCommand: onAddStrategy,
-          onAddRuleCommand: onAddRule,
+      let accessToken: string | undefined;
+      if (supabase && workspaceMode === "REAL") {
+        const { data: sessionData } = await supabase.auth.getSession();
+        accessToken = sessionData?.session?.access_token;
+      }
+
+      const {
+        reply,
+        engineUsed,
+        detectedModel,
+        usedProvider,
+        requiresSignInForCloud,
+        rateLimitMessage,
+      } = await runArthaChatTurn({
+        userText: raw,
+        history: nextHistory,
+        ctx: liveDeskContext,
+        strategies,
+        settings,
+        accessToken,
+        onSaveStrategyCommand: onAddStrategy,
+        onAddRuleCommand: onAddRule,
+      });
+
+      if (rateLimitMessage) {
+        setCloudNotice({ type: "rate", text: rateLimitMessage });
+      } else if (requiresSignInForCloud && hasCloudKey) {
+        setCloudNotice({
+          type: "auth",
+          text: "Sign in to My Real Desk to use Cloud AI — answered locally with Quant Engine.",
         });
+      }
 
       const activeProv = usedProvider ?? settings.provider;
       if (activeProv === "groq") {
@@ -995,6 +1025,29 @@ export function ArthaChat({
 
                 {/* Quick Prompts + Composer */}
                 <div className="border-t border-slate-200 bg-white px-3 py-2.5 dark:border-[#1A1F29] dark:bg-[#0D1017]">
+                  {cloudNotice && (
+                    <div
+                      className={`mb-2 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] ${
+                        cloudNotice.type === "rate"
+                          ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200"
+                          : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#00D09C]"
+                      }`}
+                    >
+                      <span className="truncate">{cloudNotice.text}</span>
+                      {cloudNotice.type === "auth" && onRequireSignIn && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onRequireSignIn();
+                          }}
+                          className="shrink-0 font-semibold underline"
+                        >
+                          Sign In
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="mb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                     {QUICK_PROMPTS.map((qp) => (
                       <button

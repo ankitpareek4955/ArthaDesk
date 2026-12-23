@@ -10,6 +10,7 @@
     "build:mobile": "vite build --base=./",
     "postbuild": "node -e \"require('fs').copyFileSync('dist/index.html', 'dist/404.html')\"",
     "preview": "vite preview",
+    "test": "node tests/run-tests.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -2,6 +2,14 @@
 // Handles Gemini & Groq AI chat requests securely with server-side env keys
 // or user-provided keys, plus dynamic model discovery and fallback retries.
 
+import {
+  checkEndpointRateLimit,
+  cleanEnvValue,
+  readBoundedJson,
+  sanitizeTextInput,
+  validateSupabaseBearerJwt,
+} from "./_security";
+
 declare const process: {
   env: Record<string, string | undefined>;
 };
@@ -575,12 +583,48 @@ export async function GET(request: Request) {
   return jsonChatCors(request, {
     ok: true,
     service: "arthadesk-chat-api",
-    hasServerGeminiKey: Boolean(cleanEnvKey(process.env.GEMINI_API_KEY)),
-    hasServerGroqKey: Boolean(cleanEnvKey(process.env.GROQ_API_KEY)),
+    requiresAuth: true,
+    hasServerGeminiKey: Boolean(cleanEnvValue(process.env.GEMINI_API_KEY)),
+    hasServerGroqKey: Boolean(cleanEnvValue(process.env.GROQ_API_KEY)),
   });
 }
 
 export async function POST(request: Request) {
+  const auth = await validateSupabaseBearerJwt(request);
+  if (!auth.ok) {
+    return jsonChatCors(request, { error: auth.error }, auth.status);
+  }
+
+  const rate = await checkEndpointRateLimit({
+    bucketKey: `chat:${auth.user.id}`,
+    maxRequests: 25,
+    windowSeconds: 60,
+  });
+  if (!rate.allowed) {
+    return Response.json(
+      {
+        error: `Rate limit exceeded. Wait ${rate.retryAfterSeconds}s before sending another chat message.`,
+        retryAfterSeconds: rate.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          ...chatCorsHeaders(request),
+          "Retry-After": String(rate.retryAfterSeconds),
+        },
+      },
+    );
+  }
+
+  const parsedBody = await readBoundedJson<ChatRequestBody>(request, 128 * 1024);
+  if (!parsedBody.ok) {
+    return jsonChatCors(
+      request,
+      { error: parsedBody.error },
+      parsedBody.status,
+    );
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new Error("ArthaChat server timeout after 26s")),
@@ -588,11 +632,17 @@ export async function POST(request: Request) {
   );
 
   try {
-    const body = (await request.json()) as ChatRequestBody;
+    const body = parsedBody.data;
     const requestedProvider = body.provider === "groq" ? "groq" : "gemini";
-    const systemPrompt = (body.systemPrompt || "").trim();
-    const userText = (body.userText || "").trim();
-    const history = Array.isArray(body.history) ? body.history : [];
+    const systemPrompt = sanitizeTextInput(body.systemPrompt, 16000);
+    const userText = sanitizeTextInput(body.userText, 4000);
+    const rawHistory = Array.isArray(body.history) ? body.history.slice(-12) : [];
+    const history: ChatMessageInput[] = rawHistory
+      .map((item) => ({
+        role: item?.role === "assistant" ? ("assistant" as const) : ("user" as const),
+        content: sanitizeTextInput(item?.content, 4000),
+      }))
+      .filter((item) => item.content.length > 0);
 
     if (!userText || !systemPrompt) {
       return jsonChatCors(
@@ -602,7 +652,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const clientKey = cleanEnvKey(body.apiKey);
+    const clientKey = cleanEnvKey(sanitizeTextInput(body.apiKey, 512));
     const serverGeminiKey = cleanEnvKey(process.env.GEMINI_API_KEY);
     const serverGroqKey = cleanEnvKey(process.env.GROQ_API_KEY);
 

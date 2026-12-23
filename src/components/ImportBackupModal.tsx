@@ -12,10 +12,12 @@ import {
 import { formatSupabaseError } from "../lib/supabaseClient";
 import type {
   BrokerAccount,
+  BrokerFeeProfile,
   BrokerName,
   EnrichedLedgerEntry,
   LedgerEntry,
   ParsedImportRow,
+  RiskRulesConfig,
 } from "../types/trading";
 import { formatDateIN, formatINR } from "../utils/formatters";
 import {
@@ -34,7 +36,10 @@ interface ImportBackupModalProps {
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
   onRestoreBackup: (rawJson: string, mode: "merge" | "replace") => Promise<void>;
   onResetDemo: () => void;
+  onResetAllDeskData?: () => Promise<void>;
   onOpenTaxReport?: () => void;
+  feeProfiles?: Record<BrokerName, BrokerFeeProfile>;
+  riskRules?: RiskRulesConfig;
 }
 
 type ModalTab = "GROWW" | "SECONDARY" | "BACKUP";
@@ -49,7 +54,10 @@ export function ImportBackupModal({
   onBulkImport,
   onRestoreBackup,
   onResetDemo,
+  onResetAllDeskData,
   onOpenTaxReport,
+  feeProfiles,
+  riskRules,
 }: ImportBackupModalProps) {
   const [tab, setTab] = useState<ModalTab>("GROWW");
   const [secondaryBroker, setSecondaryBroker] = useState<BrokerName>("Zerodha");
@@ -58,6 +66,8 @@ export function ImportBackupModal({
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
+  const [resetStepConfirm, setResetStepConfirm] = useState(false);
+  const [resetTypedWord, setResetTypedWord] = useState("");
 
   if (!isOpen) return null;
 
@@ -112,9 +122,13 @@ export function ImportBackupModal({
       {
         exportedAt: new Date().toISOString(),
         app: "ArthaDesk - TradeLedger IN",
-        version: 1,
+        version: 2,
         brokers,
         entries,
+        settings: {
+          feeProfiles: feeProfiles ?? null,
+          riskRules: riskRules ?? null,
+        },
       },
       null,
       2,
@@ -133,6 +147,11 @@ export function ImportBackupModal({
       csv,
       "text/csv;charset=utf-8;",
     );
+  };
+
+  const handleExportAllBoth = () => {
+    handleExportJSON();
+    window.setTimeout(() => handleExportCSV(), 150);
   };
 
   const handleJSONRestoreFile = async (file: File | undefined) => {
@@ -420,6 +439,25 @@ export function ImportBackupModal({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-[#00D09C]/30 dark:bg-[#00D09C]/[0.06]">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    One-Click Full Export (CSV + JSON)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    Downloads both your spreadsheet CSV and complete JSON snapshot (trades, tags, notes, fee profiles, and risk rules).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportAllBoth}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#00B386] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#009e77]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export CSV + JSON
+                </button>
+              </div>
+
               {onOpenTaxReport && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-500/30 dark:bg-amber-500/[0.06]">
                   <div>
@@ -513,6 +551,83 @@ export function ImportBackupModal({
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reset Demo
                   </button>
+                </div>
+              )}
+
+              {onResetAllDeskData && (
+                <div className="space-y-3 rounded-xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-500/30 dark:bg-rose-500/[0.06]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                        Reset / Delete {isDemoMode ? "Demo" : "My Real"} Desk Data
+                      </h3>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                        Permanently clears all trades, capital flows, and resets broker balances to ₹0.00. Export CSV + JSON first.
+                      </p>
+                    </div>
+                    {!resetStepConfirm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetStepConfirm(true);
+                          setResetTypedWord("");
+                        }}
+                        className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200"
+                      >
+                        Reset Desk Data...
+                      </button>
+                    )}
+                  </div>
+
+                  {resetStepConfirm && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-rose-200/80 pt-3 dark:border-rose-500/25">
+                      <input
+                        type="text"
+                        value={resetTypedWord}
+                        onChange={(e) => setResetTypedWord(e.target.value)}
+                        placeholder='Type RESET to confirm'
+                        className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:outline-none dark:border-rose-500/40 dark:bg-[#090B0F] dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          busy || resetTypedWord.trim().toUpperCase() !== "RESET"
+                        }
+                        onClick={async () => {
+                          setBusy(true);
+                          setErrorMsg("");
+                          try {
+                            await onResetAllDeskData();
+                            setResetStepConfirm(false);
+                            setResetTypedWord("");
+                            onClose();
+                          } catch (err) {
+                            setErrorMsg(
+                              formatSupabaseError(
+                                err,
+                                "Failed to reset desk data.",
+                              ),
+                            );
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-45"
+                      >
+                        Confirm Permanent Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetStepConfirm(false);
+                          setResetTypedWord("");
+                        }}
+                        className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

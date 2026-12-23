@@ -1,7 +1,28 @@
-import type { SegmentType, TaxBreakdown } from "../types/trading";
+import type {
+  BrokerFeeProfile,
+  BrokerName,
+  SegmentType,
+  TaxBreakdown,
+} from "../types/trading";
 
 export interface GrowwChargesBreakdown extends TaxBreakdown {
   assumedTurnover: number;
+}
+
+export function getDefaultFeeProfile(
+  brokerName: BrokerName,
+  effectiveDate = new Date().toISOString().slice(0, 10),
+): BrokerFeeProfile {
+  return {
+    broker_name: brokerName,
+    effective_date: effectiveDate,
+    brokerage_per_order: 20,
+    stt_rate_pct: 0.075,
+    exchange_rate_pct: 0.03503,
+    sebi_rate_pct: 0.0001,
+    stamp_rate_pct: 0.0015,
+    gst_pct: 18,
+  };
 }
 
 /**
@@ -13,6 +34,8 @@ export interface GrowwChargesBreakdown extends TaxBreakdown {
  * - Stamp Duty: 0.003% buy side (~0.0015% total) for F&O/Intraday; 0.015% buy side for Delivery
  * - NSE/BSE Exchange Txn + SEBI Turnover Fee (₹10/crore)
  * - 18% GST on (Brokerage + Exchange Txn + SEBI)
+ *
+ * Accepts an optional per-broker `feeProfile` override (respecting editable effective rates).
  */
 export function estimateGrowwCharges(params: {
   segment: string;
@@ -21,6 +44,7 @@ export function estimateGrowwCharges(params: {
   marginUsed?: number;
   orderCount?: number;
   isFutures?: boolean;
+  feeProfile?: Partial<BrokerFeeProfile> | null;
 }): GrowwChargesBreakdown {
   const {
     segment,
@@ -29,6 +53,7 @@ export function estimateGrowwCharges(params: {
     marginUsed,
     orderCount = 2,
     isFutures = false,
+    feeProfile,
   } = params;
   const absPnl = Math.abs(grossPnl);
 
@@ -50,29 +75,59 @@ export function estimateGrowwCharges(params: {
     segment === "SENSEX F&O" ||
     segment === "Stock Options";
 
+  const customBrokerage =
+    feeProfile &&
+    typeof feeProfile.brokerage_per_order === "number" &&
+    Number.isFinite(feeProfile.brokerage_per_order) &&
+    feeProfile.brokerage_per_order >= 0
+      ? feeProfile.brokerage_per_order
+      : 20;
+
   let brokerage = 0;
   let stt = 0;
   let exchangeTxn = 0;
   let stampDuty = 0;
 
   if (isOptions && !isFutures) {
-    // ₹20 per executed order (₹40 round-trip)
-    brokerage = 20 * Math.max(2, orderCount);
+    // Default ₹20 per executed order (₹40 round-trip)
+    brokerage = customBrokerage * Math.max(2, orderCount);
     // 2026 STT: 0.15% on sell-side options premium (~0.075% on total buy+sell turnover)
-    stt = turnover * 0.00075;
+    const sttRate =
+      feeProfile &&
+      typeof feeProfile.stt_rate_pct === "number" &&
+      Number.isFinite(feeProfile.stt_rate_pct) &&
+      feeProfile.stt_rate_pct >= 0
+        ? feeProfile.stt_rate_pct / 100
+        : 0.00075;
     // NSE/BSE options exchange txn (~0.03503%)
-    exchangeTxn = turnover * 0.0003503;
+    const exchRate =
+      feeProfile &&
+      typeof feeProfile.exchange_rate_pct === "number" &&
+      Number.isFinite(feeProfile.exchange_rate_pct) &&
+      feeProfile.exchange_rate_pct >= 0
+        ? feeProfile.exchange_rate_pct / 100
+        : 0.0003503;
     // Stamp duty: 0.003% on buy side (~0.0015% of total turnover)
-    stampDuty = turnover * 0.000015;
+    const stampRate =
+      feeProfile &&
+      typeof feeProfile.stamp_rate_pct === "number" &&
+      Number.isFinite(feeProfile.stamp_rate_pct) &&
+      feeProfile.stamp_rate_pct >= 0
+        ? feeProfile.stamp_rate_pct / 100
+        : 0.000015;
+
+    stt = turnover * sttRate;
+    exchangeTxn = turnover * exchRate;
+    stampDuty = turnover * stampRate;
   } else if (isFutures) {
-    brokerage = 20 * Math.max(2, orderCount);
+    brokerage = customBrokerage * Math.max(2, orderCount);
     // 2026 STT: 0.05% on futures sell side (~0.025% of total turnover)
     stt = turnover * 0.00025;
     exchangeTxn = turnover * 0.0000173;
     stampDuty = turnover * 0.00001;
   } else if (segment === "Equity Intraday") {
     const perSideTurnover = turnover / 2;
-    const perOrderFee = Math.min(20, perSideTurnover * 0.0005);
+    const perOrderFee = Math.min(customBrokerage, perSideTurnover * 0.0005);
     brokerage = perOrderFee * Math.max(2, orderCount);
     // STT: 0.025% on sell side (~0.0125% of total turnover)
     stt = turnover * 0.000125;
@@ -80,7 +135,10 @@ export function estimateGrowwCharges(params: {
     stampDuty = turnover * 0.000015;
   } else {
     const perSideTurnover = turnover / 2;
-    const perOrderFee = Math.max(2, Math.min(20, perSideTurnover * 0.0005));
+    const perOrderFee = Math.max(
+      Math.min(2, customBrokerage),
+      Math.min(customBrokerage, perSideTurnover * 0.0005),
+    );
     brokerage = perOrderFee * Math.max(2, orderCount);
     // STT: 0.10% on both buy and sell
     stt = turnover * 0.001;
@@ -88,8 +146,24 @@ export function estimateGrowwCharges(params: {
     stampDuty = turnover * 0.000075;
   }
 
-  const sebi = turnover * 0.000001; // ₹10 per crore
-  const gst = (brokerage + exchangeTxn + sebi) * 0.18;
+  const sebiRate =
+    feeProfile &&
+    typeof feeProfile.sebi_rate_pct === "number" &&
+    Number.isFinite(feeProfile.sebi_rate_pct) &&
+    feeProfile.sebi_rate_pct >= 0
+      ? feeProfile.sebi_rate_pct / 100
+      : 0.000001; // ₹10 per crore
+
+  const gstRate =
+    feeProfile &&
+    typeof feeProfile.gst_pct === "number" &&
+    Number.isFinite(feeProfile.gst_pct) &&
+    feeProfile.gst_pct >= 0
+      ? feeProfile.gst_pct / 100
+      : 0.18;
+
+  const sebi = turnover * sebiRate;
+  const gst = (brokerage + exchangeTxn + sebi) * gstRate;
 
   const round2 = (n: number) => Number(n.toFixed(2));
   const govtTaxesTotal = round2(stt + exchangeTxn + sebi + stampDuty + gst);

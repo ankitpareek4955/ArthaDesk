@@ -314,3 +314,29 @@ export interface ArthaChatMessage {
   engineUsed?: string;
   timestamp: string;
 }
+
+export interface BrokerFeeProfile {
+  broker_name: BrokerName;
+  effective_date: string; // YYYY-MM-DD
+  brokerage_per_order: number;
+  stt_rate_pct: number; // % of total buy+sell turnover (default 0.075 for 2026 options)
+  exchange_rate_pct: number; // % of total turnover (default 0.03503 for options)
+  sebi_rate_pct: number; // % of total turnover (default 0.0001 = ₹10/crore)
+  stamp_rate_pct: number; // % of total turnover (default 0.0015 for F&O/Intraday)
+  gst_pct: number; // % on (brokerage + exchange + sebi), default 18
+}
+
+export interface ImportColumnMapping {
+  symbolCol: number;
+  dateCol: number;
+  sideCol: number;
+  qtyCol: number;
+  buyAvgCol: number;
+  sellAvgCol: number;
+  buyValCol: number;
+  sellValCol: number;
+  grossPnlCol: number;
+  chargesCol: number;
+  orderIdCol: number;
+  segmentCol: number;
+}

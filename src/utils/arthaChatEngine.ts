@@ -1235,12 +1235,14 @@ export async function fetchServerChatStatus(): Promise<ServerChatStatus> {
 async function tryVercelChatBackend(params: {
   provider: "gemini" | "groq";
   apiKey: string;
+  accessToken?: string;
   systemPrompt: string;
   history: ArthaChatMessage[];
   userText: string;
 }): Promise<{ reply: string; modelId: string; provider: "gemini" | "groq" } | null> {
   if (typeof window === "undefined") return null;
   if (window.location.hostname.endsWith("github.io")) return null;
+  if (!params.accessToken) return null;
 
   const controller = new AbortController();
   let clientTimedOut = false;
@@ -1252,7 +1254,10 @@ async function tryVercelChatBackend(params: {
   try {
     const res = await fetch(`${getServerApiBase()}/api/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${params.accessToken}`,
+      },
       signal: controller.signal,
       body: JSON.stringify({
         provider: params.provider,
@@ -1276,9 +1281,26 @@ async function tryVercelChatBackend(params: {
       modelId?: string;
       provider?: "gemini" | "groq";
       error?: string;
+      retryAfterSeconds?: number;
     };
 
     if (!res.ok) {
+      if (res.status === 401) {
+        const authErr = new Error(
+          data.error || "Sign in to My Real Desk to use ArthaChat Cloud AI.",
+        );
+        (authErr as Error & { code?: string }).code = "AUTH_REQUIRED";
+        throw authErr;
+      }
+      if (res.status === 429) {
+        const retry =
+          res.headers.get("Retry-After") || data.retryAfterSeconds || 30;
+        const rateErr = new Error(
+          `Chat rate limit reached. Wait ${retry}s before sending another Cloud AI message.`,
+        );
+        (rateErr as Error & { code?: string }).code = "RATE_LIMITED";
+        throw rateErr;
+      }
       // If server has no API key configured and browser has none, let Quant Engine handle it
       if (res.status === 400 && /No API key configured/i.test(data.error || "")) {
         console.warn("[ArthaChat] /api/chat returned 400 (no key configured):", data.error);
@@ -1326,6 +1348,7 @@ export async function runArthaChatTurn(params: {
   ctx: CompiledDeskContext;
   strategies: BotStrategy[];
   settings: ArthaChatSettings;
+  accessToken?: string;
   onSaveStrategyCommand: (s: NewBotStrategyInput) => Promise<BotStrategy>;
   onAddRuleCommand: (ruleText: string) => void;
 }): Promise<{
@@ -1333,6 +1356,8 @@ export async function runArthaChatTurn(params: {
   engineUsed: string;
   detectedModel?: string;
   usedProvider?: "gemini" | "groq";
+  requiresSignInForCloud?: boolean;
+  rateLimitMessage?: string;
 }> {
   const {
     userText,
@@ -1340,6 +1365,7 @@ export async function runArthaChatTurn(params: {
     ctx,
     strategies,
     settings,
+    accessToken,
     onSaveStrategyCommand,
     onAddRuleCommand,
   } = params;
@@ -1400,10 +1426,11 @@ export async function runArthaChatTurn(params: {
   const apiKey = getEffectiveApiKey(settings);
 
   try {
-    // Prefer Vercel /api/chat backend when deployed on Vercel (supports server env keys too)
+    // Prefer Vercel /api/chat backend when signed in to Supabase (protects server keys via JWT)
     const serverResult = await tryVercelChatBackend({
       provider: settings.provider,
       apiKey,
+      accessToken,
       systemPrompt,
       history,
       userText,
@@ -1431,6 +1458,7 @@ export async function runArthaChatTurn(params: {
       return {
         engineUsed: "Quant Engine",
         reply: generateOfflineQuantReply(userText, ctx, strategies, settings),
+        requiresSignInForCloud: !accessToken,
       };
     }
 
@@ -1461,12 +1489,15 @@ export async function runArthaChatTurn(params: {
       usedProvider: "gemini",
     };
   } catch (err) {
+    const code = (err as Error & { code?: string })?.code;
     const errMsg = err instanceof Error ? err.message : "Cloud LLM request failed";
     console.warn("[ArthaChat] Cloud AI fallback -> Offline Quant Engine:", errMsg);
     const fallback = generateOfflineQuantReply(userText, ctx, strategies, settings);
     return {
       engineUsed: "Quant Engine",
       reply: fallback,
+      requiresSignInForCloud: code === "AUTH_REQUIRED",
+      rateLimitMessage: code === "RATE_LIMITED" ? errMsg : undefined,
     };
   }
 }

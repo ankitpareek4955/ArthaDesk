@@ -12,7 +12,9 @@ import {
   Eye,
   Info,
   Plus,
+  RefreshCw,
   ShieldAlert,
+  WifiOff,
   X,
   Zap,
 } from "lucide-react";
@@ -28,6 +30,8 @@ import { BrokerWorkspace } from "./components/BrokerWorkspace";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
 import { DeskSidebarCards } from "./components/DeskSidebarCards";
+import { FeeProfileModal } from "./components/FeeProfileModal";
+import { SectionErrorBoundary } from "./components/SectionErrorBoundary";
 import {
   HeaderBar,
   type LayoutMode,
@@ -68,11 +72,18 @@ import { LandingPage } from "./pages/LandingPage";
 import {
   BROKER_ORDER,
   type BoardTimeframe,
+  type BrokerFeeProfile,
   type BrokerFilter,
   type BrokerName,
   type EnrichedLedgerEntry,
   type RiskRulesConfig,
 } from "./types/trading";
+import {
+  buildDefaultFeeProfileMap,
+  fetchSupabaseFeeProfiles,
+  loadLocalFeeProfiles,
+  saveSupabaseFeeProfile,
+} from "./utils/feeProfiles";
 import { formatINR, getTodayIST } from "./utils/formatters";
 import {
   buildDailyCellMap,
@@ -134,6 +145,9 @@ export function App() {
     passwordRecoveryMode,
     clearPasswordRecovery,
     dataLoading,
+    isOnline,
+    offlineQueueCount,
+    syncOfflineQueueNow,
     brokers,
     primaryBroker,
     entries,
@@ -149,6 +163,7 @@ export function App() {
     saveBrokerSnapshot,
     restoreBackupJSON,
     resetDemoData,
+    resetAllDeskData,
     signOut,
   } = useTradeLedger();
 
@@ -157,6 +172,10 @@ export function App() {
   const [coldSplashDone, setColdSplashDone] = useState(false);
   const [oauthProcessing, setOauthProcessing] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [feeProfileModalOpen, setFeeProfileModalOpen] = useState(false);
+  const [feeProfiles, setFeeProfiles] = useState<
+    Record<BrokerName, BrokerFeeProfile>
+  >(() => buildDefaultFeeProfileMap());
 
   const [enteredDemo, setEnteredDemo] = useState<boolean>(() => {
     try {
@@ -265,6 +284,7 @@ export function App() {
   const nativeUiStateRef = useRef({
     verifyProofId: null as string | null,
     commandPaletteOpen: false,
+    feeProfileModalOpen: false,
     shareCardOpen: false,
     taxReportModalOpen: false,
     profileModalOpen: false,
@@ -279,6 +299,7 @@ export function App() {
   nativeUiStateRef.current = {
     verifyProofId,
     commandPaletteOpen,
+    feeProfileModalOpen,
     shareCardOpen,
     taxReportModalOpen,
     profileModalOpen,
@@ -371,6 +392,10 @@ export function App() {
         }
         if (ui.commandPaletteOpen) {
           setCommandPaletteOpen(false);
+          return;
+        }
+        if (ui.feeProfileModalOpen) {
+          setFeeProfileModalOpen(false);
           return;
         }
         if (ui.shareCardOpen) {
@@ -484,7 +509,18 @@ export function App() {
 
   useEffect(() => {
     setRiskRules(loadRiskRulesForUser(user?.id));
+    setFeeProfiles(loadLocalFeeProfiles(user?.id));
+    if (user?.id && supabase) {
+      void fetchSupabaseFeeProfiles(supabase, user.id).then((loaded) =>
+        setFeeProfiles(loaded),
+      );
+    }
   }, [user?.id]);
+
+  const handleSaveFeeProfile = async (profile: BrokerFeeProfile) => {
+    setFeeProfiles((prev) => ({ ...prev, [profile.broker_name]: profile }));
+    await saveSupabaseFeeProfile(supabase, user?.id, profile);
+  };
 
   const handleSaveRiskRules = (next: RiskRulesConfig) => {
     setRiskRules(next);
@@ -976,6 +1012,7 @@ export function App() {
         onOpenLotCalc={() => setLotCalcModalOpen(true)}
         onOpenRiskRules={() => setRiskRulesModalOpen(true)}
         onOpenTaxReport={() => setTaxReportModalOpen(true)}
+        onOpenFeeProfiles={() => setFeeProfileModalOpen(true)}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         onOpenProfileDashboard={(tab) => {
           setProfileModalTab(tab);
@@ -1017,6 +1054,28 @@ export function App() {
               <ShieldAlert className="h-3.5 w-3.5" />
               Review Risk Rules
             </button>
+          </div>
+        )}
+        {(!isOnline || offlineQueueCount > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/80 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
+            <div className="flex items-center gap-2">
+              <WifiOff className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                {!isOnline
+                  ? `Offline mode — manual trade logs are queued locally (${offlineQueueCount} pending) and will sync automatically when back online.`
+                  : `${offlineQueueCount} offline queued trade(s) ready to sync to Supabase.`}
+              </span>
+            </div>
+            {isOnline && offlineQueueCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void syncOfflineQueueNow()}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Sync Queue Now</span>
+              </button>
+            )}
           </div>
         )}
         {statusBanner && (
@@ -1305,17 +1364,19 @@ export function App() {
                 </div>
 
                 <div id="section-charts" className="scroll-mt-36">
-                  <AnalyticsCharts
-                    equityCurve={equityCurve}
-                    monthlyPnl={monthlyPnl}
-                    segmentBreakdown={segmentBreakdown}
-                    strategyPerformance={strategyPerformance}
-                    mistakeCosts={mistakeCosts}
-                    expiryComparison={expiryComparison}
-                    brokerStats={brokerStats}
-                    activeFilter={activeFilter}
-                    layoutSection="CHARTS_ONLY"
-                  />
+                  <SectionErrorBoundary title="Charts & Equity Curve">
+                    <AnalyticsCharts
+                      equityCurve={equityCurve}
+                      monthlyPnl={monthlyPnl}
+                      segmentBreakdown={segmentBreakdown}
+                      strategyPerformance={strategyPerformance}
+                      mistakeCosts={mistakeCosts}
+                      expiryComparison={expiryComparison}
+                      brokerStats={brokerStats}
+                      activeFilter={activeFilter}
+                      layoutSection="CHARTS_ONLY"
+                    />
+                  </SectionErrorBoundary>
                 </div>
               </div>
 
@@ -1351,6 +1412,7 @@ export function App() {
                   onOpenTaxReport={() => setTaxReportModalOpen(true)}
                   onOpenShareCard={() => handleOpenShareCard("MONTH")}
                   onOpenRiskRules={() => setRiskRulesModalOpen(true)}
+                  onOpenFeeProfiles={() => setFeeProfileModalOpen(true)}
                   onJumpToMlProof={() => {
                     document
                       .getElementById("section-ml-proof")
@@ -1379,30 +1441,34 @@ export function App() {
 
             {/* Deep Performance & Discipline Breakdown */}
             <div id="section-analytics" className="scroll-mt-36">
-              <AnalyticsCharts
-                equityCurve={equityCurve}
-                monthlyPnl={monthlyPnl}
-                segmentBreakdown={segmentBreakdown}
-                strategyPerformance={strategyPerformance}
-                mistakeCosts={mistakeCosts}
-                expiryComparison={expiryComparison}
-                brokerStats={brokerStats}
-                activeFilter={activeFilter}
-                layoutSection="DEEP_ONLY"
-              />
+              <SectionErrorBoundary title="Performance Analytics">
+                <AnalyticsCharts
+                  equityCurve={equityCurve}
+                  monthlyPnl={monthlyPnl}
+                  segmentBreakdown={segmentBreakdown}
+                  strategyPerformance={strategyPerformance}
+                  mistakeCosts={mistakeCosts}
+                  expiryComparison={expiryComparison}
+                  brokerStats={brokerStats}
+                  activeFilter={activeFilter}
+                  layoutSection="DEEP_ONLY"
+                />
+              </SectionErrorBoundary>
             </div>
 
             {/* AI/ML & Blockchain Integrity Row */}
             <div id="section-ml-proof" className="scroll-mt-36">
-              <ProofVerifyBadge
-                entries={scopedProofEntries}
-                riskRules={riskRules}
-                todayIST={todayIST}
-                periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
-                isRealDeskActive={isRealDeskActive}
-                supabase={supabase}
-                userId={user?.id}
-              />
+              <SectionErrorBoundary title="Behavioral ML & Polygon Proof">
+                <ProofVerifyBadge
+                  entries={scopedProofEntries}
+                  riskRules={riskRules}
+                  todayIST={todayIST}
+                  periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+                  isRealDeskActive={isRealDeskActive}
+                  supabase={supabase}
+                  userId={user?.id}
+                />
+              </SectionErrorBoundary>
             </div>
 
             {/* Full Interactive Running Balance Ledger */}
@@ -1571,17 +1637,19 @@ export function App() {
                 />
               )}
 
-              <AnalyticsCharts
-                equityCurve={equityCurve}
-                monthlyPnl={monthlyPnl}
-                segmentBreakdown={segmentBreakdown}
-                strategyPerformance={strategyPerformance}
-                mistakeCosts={mistakeCosts}
-                expiryComparison={expiryComparison}
-                brokerStats={brokerStats}
-                activeFilter={activeFilter}
-                layoutSection="CHARTS_ONLY"
-              />
+              <SectionErrorBoundary title="Charts & Equity Curve">
+                <AnalyticsCharts
+                  equityCurve={equityCurve}
+                  monthlyPnl={monthlyPnl}
+                  segmentBreakdown={segmentBreakdown}
+                  strategyPerformance={strategyPerformance}
+                  mistakeCosts={mistakeCosts}
+                  expiryComparison={expiryComparison}
+                  brokerStats={brokerStats}
+                  activeFilter={activeFilter}
+                  layoutSection="CHARTS_ONLY"
+                />
+              </SectionErrorBoundary>
             </div>
 
             <aside className="min-w-0 lg:sticky lg:top-40 lg:self-start">
@@ -1615,6 +1683,7 @@ export function App() {
                 onOpenTaxReport={() => setTaxReportModalOpen(true)}
                 onOpenShareCard={() => handleOpenShareCard("MONTH")}
                 onOpenRiskRules={() => setRiskRulesModalOpen(true)}
+                onOpenFeeProfiles={() => setFeeProfileModalOpen(true)}
                 onJumpToMlProof={() => handleViewChange("ANALYTICS")}
               />
             </aside>
@@ -1685,27 +1754,31 @@ export function App() {
 
         {layoutMode === "tabs" && activeView === "ANALYTICS" && (
           <>
-            <AnalyticsCharts
-              equityCurve={equityCurve}
-              monthlyPnl={monthlyPnl}
-              segmentBreakdown={segmentBreakdown}
-              strategyPerformance={strategyPerformance}
-              mistakeCosts={mistakeCosts}
-              expiryComparison={expiryComparison}
-              brokerStats={brokerStats}
-              activeFilter={activeFilter}
-              layoutSection="DEEP_ONLY"
-              onBrokerFilterChange={handleGlobalFilterChange}
-            />
-            <ProofVerifyBadge
-              entries={scopedProofEntries}
-              riskRules={riskRules}
-              todayIST={todayIST}
-              periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
-              isRealDeskActive={isRealDeskActive}
-              supabase={supabase}
-              userId={user?.id}
-            />
+            <SectionErrorBoundary title="Performance Analytics">
+              <AnalyticsCharts
+                equityCurve={equityCurve}
+                monthlyPnl={monthlyPnl}
+                segmentBreakdown={segmentBreakdown}
+                strategyPerformance={strategyPerformance}
+                mistakeCosts={mistakeCosts}
+                expiryComparison={expiryComparison}
+                brokerStats={brokerStats}
+                activeFilter={activeFilter}
+                layoutSection="DEEP_ONLY"
+                onBrokerFilterChange={handleGlobalFilterChange}
+              />
+            </SectionErrorBoundary>
+            <SectionErrorBoundary title="Behavioral ML & Polygon Proof">
+              <ProofVerifyBadge
+                entries={scopedProofEntries}
+                riskRules={riskRules}
+                todayIST={todayIST}
+                periodLabel={`${periodBadgeLabel} · ${activeFilter === "ALL" ? "All Brokers" : activeFilter}`}
+                isRealDeskActive={isRealDeskActive}
+                supabase={supabase}
+                userId={user?.id}
+              />
+            </SectionErrorBoundary>
           </>
         )}
 
@@ -1739,6 +1812,7 @@ export function App() {
         }
         daySummary={dailyMap.get(drawerDate)}
         vaultStrategies={botVault.activeStrategyNames}
+        feeProfiles={feeProfiles}
         onClose={() => {
           setDrawerOpen(false);
           setEditingEntry(null);
@@ -1750,33 +1824,55 @@ export function App() {
         onShareDay={(isoDate) => handleOpenShareCard("DAY", isoDate)}
       />
 
-      <ImportBackupModal
-        isOpen={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
-        brokers={visibleBrokers}
-        entries={visibleEntries}
-        enrichedEntries={enrichedEntries}
-        isDemoMode={isDemoMode}
-        onBulkImport={bulkImportEntries}
-        onRestoreBackup={restoreBackupJSON}
-        onResetDemo={resetDemoData}
-        onOpenTaxReport={() => setTaxReportModalOpen(true)}
-      />
+      <SectionErrorBoundary
+        title="Import & Backup"
+        onRetry={() => setImportModalOpen(false)}
+      >
+        <ImportBackupModal
+          isOpen={importModalOpen}
+          onClose={() => setImportModalOpen(false)}
+          brokers={visibleBrokers}
+          entries={visibleEntries}
+          enrichedEntries={enrichedEntries}
+          isDemoMode={isDemoMode}
+          onBulkImport={bulkImportEntries}
+          onRestoreBackup={restoreBackupJSON}
+          onResetDemo={resetDemoData}
+          onResetAllDeskData={resetAllDeskData}
+          onOpenTaxReport={() => setTaxReportModalOpen(true)}
+          feeProfiles={feeProfiles}
+          riskRules={riskRules}
+        />
+      </SectionErrorBoundary>
 
-      <SyncBrokersModal
-        isOpen={syncModalOpen}
-        onClose={() => setSyncModalOpen(false)}
-        brokers={visibleBrokers}
-        brokerStats={brokerStats}
-        initialBroker={syncInitialBroker}
-        initialTab={syncInitialTab}
-        entries={visibleEntries}
-        workspaceMode={effectiveMode}
-        vaultStrategies={botVault.activeStrategyNames}
-        onBulkImport={bulkImportEntries}
-        onSaveSnapshot={saveBrokerSnapshot}
-        onSaveScreenshotTrade={addEntry}
-        onSyncBrokerBalance={syncBrokerBalance}
+      <SectionErrorBoundary
+        title="Multi-Broker Sync & OCR"
+        onRetry={() => setSyncModalOpen(false)}
+      >
+        <SyncBrokersModal
+          isOpen={syncModalOpen}
+          onClose={() => setSyncModalOpen(false)}
+          brokers={visibleBrokers}
+          brokerStats={brokerStats}
+          initialBroker={syncInitialBroker}
+          initialTab={syncInitialTab}
+          entries={visibleEntries}
+          workspaceMode={effectiveMode}
+          vaultStrategies={botVault.activeStrategyNames}
+          feeProfiles={feeProfiles}
+          onBulkImport={bulkImportEntries}
+          onSaveSnapshot={saveBrokerSnapshot}
+          onSaveScreenshotTrade={addEntry}
+          onSyncBrokerBalance={syncBrokerBalance}
+        />
+      </SectionErrorBoundary>
+
+      <FeeProfileModal
+        isOpen={feeProfileModalOpen}
+        onClose={() => setFeeProfileModalOpen(false)}
+        profiles={feeProfiles}
+        onSaveProfile={handleSaveFeeProfile}
+        initialBroker={activeFilter !== "ALL" ? activeFilter : "Groww"}
       />
 
       <RiskRulesModal
@@ -1881,26 +1977,29 @@ export function App() {
         onEditEntry={handleEditEntry}
       />
 
-      <ArthaChat
-        workspaceMode={effectiveMode}
-        isDemoMode={isDemoMode}
-        enrichedEntries={enrichedEntries}
-        brokers={visibleBrokers}
-        todayIST={todayIST}
-        strategies={botVault.strategies}
-        rules={botVault.rules}
-        storageBackend={botVault.storageBackend}
-        onAddStrategy={botVault.addStrategy}
-        onUpdateStrategy={botVault.updateStrategy}
-        onToggleStrategyActive={botVault.toggleStrategyActive}
-        onDeleteStrategy={botVault.deleteStrategy}
-        onSeedStarter16={botVault.seedStarter16}
-        onBulkImportStrategies={botVault.bulkImportStrategies}
-        onAddRule={botVault.addRule}
-        onUpdateRule={botVault.updateRule}
-        onDeleteRule={botVault.deleteRule}
-        onResetDefaultRules={botVault.resetDefaultRules}
-      />
+      <SectionErrorBoundary title="ArthaChat Coach">
+        <ArthaChat
+          workspaceMode={effectiveMode}
+          isDemoMode={isDemoMode}
+          enrichedEntries={enrichedEntries}
+          brokers={visibleBrokers}
+          todayIST={todayIST}
+          strategies={botVault.strategies}
+          rules={botVault.rules}
+          storageBackend={botVault.storageBackend}
+          onAddStrategy={botVault.addStrategy}
+          onUpdateStrategy={botVault.updateStrategy}
+          onToggleStrategyActive={botVault.toggleStrategyActive}
+          onDeleteStrategy={botVault.deleteStrategy}
+          onSeedStarter16={botVault.seedStarter16}
+          onBulkImportStrategies={botVault.bulkImportStrategies}
+          onAddRule={botVault.addRule}
+          onUpdateRule={botVault.updateRule}
+          onDeleteRule={botVault.deleteRule}
+          onResetDefaultRules={botVault.resetDefaultRules}
+          onRequireSignIn={() => setEntryStage("AUTH")}
+        />
+      </SectionErrorBoundary>
       </div>
     </>
   );

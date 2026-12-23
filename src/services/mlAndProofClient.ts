@@ -196,9 +196,110 @@ export function formatFastApiErrorDetail(
   return fallback;
 }
 
+export function computeLocalRuleBasedTiltScore(
+  features: TiltFeaturesPayload,
+): TiltPredictionResponse {
+  const drivers: FeatureDriver[] = [];
+
+  const streakImpact = Math.min(0.4, features.loss_streak * 0.11);
+  if (features.loss_streak > 0) {
+    drivers.push({
+      feature: "loss_streak",
+      label: "Consecutive Loss Streak",
+      value: features.loss_streak,
+      impact: Number(streakImpact.toFixed(3)),
+      direction: "increases_risk",
+    });
+  }
+
+  const lossLimitImpact = Math.min(
+    0.35,
+    (Math.max(0, features.daily_max_loss_used_pct) / 100) * 0.28,
+  );
+  if (features.daily_max_loss_used_pct >= 50) {
+    drivers.push({
+      feature: "daily_max_loss_used_pct",
+      label: "Daily Max Loss Utilized (%)",
+      value: features.daily_max_loss_used_pct,
+      impact: Number(lossLimitImpact.toFixed(3)),
+      direction: "increases_risk",
+    });
+  }
+
+  const sizeImpact =
+    features.lot_size_ratio > 1.25
+      ? Math.min(0.3, (features.lot_size_ratio - 1.0) * 0.18)
+      : 0;
+  if (sizeImpact > 0) {
+    drivers.push({
+      feature: "lot_size_ratio",
+      label: "Lot Sizing vs Usual",
+      value: features.lot_size_ratio,
+      impact: Number(sizeImpact.toFixed(3)),
+      direction: "increases_risk",
+    });
+  }
+
+  const freqImpact =
+    features.trades_today_ratio > 0.9
+      ? Math.min(0.28, (features.trades_today_ratio - 0.85) * 0.22)
+      : 0;
+  if (freqImpact > 0) {
+    drivers.push({
+      feature: "trades_today_ratio",
+      label: "Trades Today vs Cap Ratio",
+      value: features.trades_today_ratio,
+      impact: Number(freqImpact.toFixed(3)),
+      direction: "increases_risk",
+    });
+  }
+
+  const cooldownImpact =
+    features.minutes_since_last_loss < 20 && features.loss_streak > 0
+      ? 0.18
+      : -0.06;
+  drivers.push({
+    feature: "minutes_since_last_loss",
+    label: "Cooldown Since Last Loss (min)",
+    value: features.minutes_since_last_loss,
+    impact: cooldownImpact,
+    direction: cooldownImpact >= 0 ? "increases_risk" : "reduces_risk",
+  });
+
+  const rawScore =
+    0.12 + streakImpact + lossLimitImpact + sizeImpact + freqImpact + Math.max(0, cooldownImpact);
+  const tiltProb = Number(Math.max(0.05, Math.min(0.97, rawScore)).toFixed(4));
+  const riskLevel: "Low" | "Moderate" | "High" =
+    tiltProb >= 0.65 ? "High" : tiltProb >= 0.35 ? "Moderate" : "Low";
+
+  const autoTag =
+    features.loss_streak >= 2 && features.minutes_since_last_loss < 20
+      ? "Revenge Trade"
+      : features.trades_today_ratio > 1.0
+      ? "Overtrading"
+      : features.lot_size_ratio > 1.4
+      ? "FOMO"
+      : "Followed Plan";
+
+  return {
+    tilt_probability: tiltProb,
+    risk_level: riskLevel,
+    auto_mistake_tag: autoTag,
+    is_behavioral_anomaly: tiltProb >= 0.72 || features.lot_size_ratio >= 2.2,
+    anomaly_score: null,
+    top_drivers: drivers
+      .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
+      .slice(0, 4),
+    model_version: "local-rule-v1",
+    disclaimer:
+      "Local rule-based behavioral fallback (ML microservice sleeping or unavailable). Post-trade analytics only — not investment advice.",
+  };
+}
+
 export async function predictTiltRisk(
   features: TiltFeaturesPayload,
   recentTradeVectors?: number[][],
+  options?: { onSlowStart?: () => void },
 ): Promise<TiltPredictionResponse> {
   const mlBase = resolveMlApiUrl();
   if (!mlBase) {
@@ -216,26 +317,37 @@ export async function predictTiltRisk(
       )
     : [];
 
-  const response = await fetchWithTimeout(
-    `${mlBase}/ml/predict`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        features,
-        recent_trade_vectors: cleanVectors.length >= 15 ? cleanVectors : undefined,
-      }),
-    },
-    10000,
-  );
+  const slowTimer =
+    typeof window !== "undefined" && options?.onSlowStart
+      ? window.setTimeout(() => options.onSlowStart?.(), 3000)
+      : null;
 
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const fallbackMsg = `ML prediction failed (HTTP ${response.status}).`;
-    const rawDetail = data && (data.detail ?? data.error);
-    throw new Error(formatFastApiErrorDetail(rawDetail, fallbackMsg));
+  try {
+    const response = await fetchWithTimeout(
+      `${mlBase}/ml/predict`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          features,
+          recent_trade_vectors: cleanVectors.length >= 15 ? cleanVectors : undefined,
+        }),
+      },
+      25000,
+    );
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const fallbackMsg = `ML prediction failed (HTTP ${response.status}).`;
+      const rawDetail = data && (data.detail ?? data.error);
+      throw new Error(formatFastApiErrorDetail(rawDetail, fallbackMsg));
+    }
+    return data as TiltPredictionResponse;
+  } finally {
+    if (slowTimer !== null) {
+      window.clearTimeout(slowTimer);
+    }
   }
-  return data as TiltPredictionResponse;
 }
 
 export async function saveMlRiskLog(
@@ -309,6 +421,15 @@ export async function anchorTradeProof(params: {
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 429) {
+      const retry = response.headers.get("Retry-After") || payload?.retryAfterSeconds;
+      throw new Error(
+        `Proof rate limit reached. Please wait ${retry ? `${retry}s` : "a moment"} before retrying.`,
+      );
+    }
+    if (response.status === 401) {
+      throw new Error("Sign in to My Real Desk to anchor a proof on Polygon.");
+    }
     throw new Error(
       (payload && payload.error) || `Proof anchoring failed (HTTP ${response.status}).`,
     );
@@ -319,15 +440,26 @@ export async function anchorTradeProof(params: {
 
 export async function verifyTradeProof(
   proofId: string,
+  accessToken?: string,
 ): Promise<VerifyProofResponse> {
+  const headers: Record<string, string> = {};
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
   const response = await fetchWithTimeout(
     `${getApiBase()}/api/proof?id=${encodeURIComponent(proofId)}`,
-    { method: "GET" },
+    { method: "GET", headers },
     15000,
   );
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 429) {
+      const retry = response.headers.get("Retry-After") || payload?.retryAfterSeconds;
+      throw new Error(
+        `Verification rate limit reached. Wait ${retry ? `${retry}s` : "a moment"} and retry.`,
+      );
+    }
     throw new Error(
       (payload && payload.error) ||
         `Proof verification failed (HTTP ${response.status}).`,

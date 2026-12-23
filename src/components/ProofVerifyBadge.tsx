@@ -16,6 +16,7 @@ import type { EnrichedLedgerEntry, RiskRulesConfig } from "../types/trading";
 import {
   anchorTradeProof,
   checkProofApiStatus,
+  computeLocalRuleBasedTiltScore,
   fetchUserProofs,
   predictTiltRisk,
   resolveMlApiUrl,
@@ -83,9 +84,11 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
 
   // Behavioral ML state
   const [mlLoading, setMlLoading] = useState(false);
+  const [mlWaking, setMlWaking] = useState(false);
   const [mlPrediction, setMlPrediction] =
     useState<TiltPredictionResponse | null>(null);
   const [mlError, setMlError] = useState<string | null>(null);
+  const [mlFallbackNote, setMlFallbackNote] = useState<string | null>(null);
 
   // Blockchain Proof state
   const [proofStatus, setProofStatus] = useState<ProofApiStatusResponse | null>(
@@ -126,22 +129,33 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
 
   const handleRunTiltScan = async () => {
     setMlLoading(true);
+    setMlWaking(false);
     setMlError(null);
+    setMlFallbackNote(null);
     try {
       const result = await predictTiltRisk(
         tiltInput.features,
         tiltInput.recentTradeVectors,
+        {
+          onSlowStart: () => setMlWaking(true),
+        },
       );
       setMlPrediction(result);
       if (isRealDeskActive) {
         void saveMlRiskLog(supabase, userId, result, tiltInput.features);
       }
     } catch (err) {
-      setMlError(
-        err instanceof Error ? err.message : "Could not reach ML service.",
+      const reason =
+        err instanceof Error ? err.message : "Could not reach ML service.";
+      // Graceful rule-based fallback if ML service is sleeping / unreachable
+      const fallbackResult = computeLocalRuleBasedTiltScore(tiltInput.features);
+      setMlPrediction(fallbackResult);
+      setMlFallbackNote(
+        `Cloud ML unavailable (${reason}). Showing local rule-based behavioral score.`,
       );
     } finally {
       setMlLoading(false);
+      setMlWaking(false);
     }
   };
 
@@ -289,11 +303,20 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
           </div>
         </div>
 
-        {mlError && (
+        {mlLoading && mlWaking && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">
+            <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+            <span>
+              Waking ML risk engine... (Render cold starts can take up to 20s)
+            </span>
+          </div>
+        )}
+
+        {(mlError || mlFallbackNote) && (
           <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <div>
-              <div>{mlError}</div>
+              <div>{mlFallbackNote || mlError}</div>
               {!mlConfiguredUrl && (
                 <div className="mt-1 text-[11px] opacity-85">
                   Run <code className="font-mono">uvicorn main:app --port 8000</code>{" "}
