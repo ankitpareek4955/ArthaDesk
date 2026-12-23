@@ -189,7 +189,7 @@ export function BrokerMatrix({
                   ? "Click to reset to All Brokers"
                   : `Filter dashboard by ${s.broker.broker_name}`
               }
-              className={`cursor-pointer rounded-2xl border p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] ${
+              className={`cursor-pointer rounded-2xl border p-4 sm:p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] ${
                 isSelected
                   ? "border-emerald-500 bg-white ring-1 ring-emerald-500/25 dark:border-emerald-400/60 dark:bg-slate-900 dark:ring-emerald-400/20"
                   : isZeroActivity

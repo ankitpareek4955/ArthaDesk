@@ -558,7 +558,7 @@ export function ArthaChat({
 
   return (
     <>
-      {/* Bottom-Right Floating Launcher (collapsible to compact icon) */}
+      {/* Bottom-Right Floating Launcher (compact circular FAB on mobile, collapsible pill on md+) */}
       {!isOpen && (
         <div className="safe-bottom-offset fixed right-4 z-[9999] flex items-center gap-1.5">
           {!launcherCompact && (
@@ -567,7 +567,7 @@ export function ArthaChat({
               onClick={() => setLauncherCompact(true)}
               aria-label="Collapse ArthaChat label"
               title="Minimize ArthaChat pill"
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow-md transition hover:text-slate-900 dark:border-slate-600/70 dark:bg-slate-900/95 dark:text-slate-400 dark:hover:text-white"
+              className="hidden h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow-md transition hover:text-slate-900 dark:border-slate-600/70 dark:bg-slate-900/95 dark:text-slate-400 dark:hover:text-white md:flex"
             >
               <X className="h-3 w-3" />
             </button>
@@ -577,18 +577,34 @@ export function ArthaChat({
             onClick={() => setIsOpen(true)}
             aria-label="Open ArthaChat Trading Coach"
             title="Open ArthaChat Trading Coach"
-            className={`inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-white text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-emerald-500/40 dark:bg-slate-900 dark:text-white dark:shadow-black/60 dark:hover:border-emerald-400 ${
-              launcherCompact ? "h-10 w-10 justify-center p-0" : "px-3.5 py-2"
+            className={`relative inline-flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-white text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-emerald-500/40 dark:bg-slate-900 dark:text-white dark:shadow-black/60 dark:hover:border-emerald-400 ${
+              launcherCompact
+                ? "md:h-10 md:w-10 md:p-0"
+                : "md:h-auto md:w-auto md:gap-2 md:px-3.5 md:py-2"
             }`}
           >
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 dark:bg-[#00D09C]" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 dark:bg-[#00D09C]" />
+            <span
+              className={`absolute right-2.5 top-2.5 flex h-2.5 w-2.5 shrink-0 md:static`}
+            >
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                  liveDeskContext.audit.todayBreaches.length > 0
+                    ? "bg-red-500"
+                    : "bg-emerald-400 dark:bg-[#00D09C]"
+                }`}
+              />
+              <span
+                className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                  liveDeskContext.audit.todayBreaches.length > 0
+                    ? "bg-red-600"
+                    : "bg-emerald-500 dark:bg-[#00D09C]"
+                }`}
+              />
             </span>
-            <Bot className="h-4 w-4 shrink-0 text-emerald-600 dark:text-[#00D09C]" />
-            {!launcherCompact && <span>ArthaChat</span>}
+            <Bot className="h-5 w-5 shrink-0 text-emerald-600 dark:text-[#00D09C] md:h-4 md:w-4" />
+            {!launcherCompact && <span className="hidden md:inline">ArthaChat</span>}
             {!launcherCompact && liveDeskContext.audit.todayBreaches.length > 0 && (
-              <span className="rounded-full bg-red-600 px-1.5 py-0.5 font-num text-[10px] font-bold text-white">
+              <span className="hidden rounded-full bg-red-600 px-1.5 py-0.5 font-num text-[10px] font-bold text-white md:inline">
                 !
               </span>
             )}

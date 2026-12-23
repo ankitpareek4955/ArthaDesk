@@ -55,7 +55,7 @@ export function KpiSummaryStrip({
   const winBarPct = kpi.tradingDays > 0 ? kpi.winRatePct : 0;
 
   const cardClass =
-    "flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] dark:hover:border-slate-600/80";
+    "flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] dark:hover:border-slate-600/80";
 
   return (
     <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
@@ -78,7 +78,7 @@ export function KpiSummaryStrip({
             </button>
           </div>
 
-          <p className="font-num tabular-nums mt-3 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
+          <p className="font-num tabular-nums mt-2.5 sm:mt-3 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
             {formatINR(kpi.currentTotalBalance)}
           </p>
         </div>
@@ -150,7 +150,7 @@ export function KpiSummaryStrip({
             </span>
           </div>
 
-          <p className="font-num tabular-nums mt-3 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
+          <p className="font-num tabular-nums mt-2.5 sm:mt-3 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
             {formatINR(kpi.totalMarginUsed)}
           </p>
         </div>
@@ -189,7 +189,7 @@ export function KpiSummaryStrip({
           </div>
 
           <p
-            className={`font-num tabular-nums mt-3 text-2xl font-semibold tracking-tight xl:text-3xl ${
+            className={`font-num tabular-nums mt-2.5 sm:mt-3 text-2xl font-semibold tracking-tight xl:text-3xl ${
               isProfit
                 ? "text-emerald-600 dark:text-emerald-400"
                 : "text-rose-600 dark:text-rose-400"
@@ -227,7 +227,7 @@ export function KpiSummaryStrip({
             </span>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-3">
+          <div className="mt-2.5 sm:mt-3 flex items-center justify-between gap-3">
             <p className="font-num tabular-nums text-2xl font-semibold tracking-tight text-slate-900 dark:text-white xl:text-3xl">
               {kpi.winRatePct.toFixed(1)}%
             </p>

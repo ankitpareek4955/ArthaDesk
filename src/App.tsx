@@ -878,7 +878,7 @@ export function App() {
           onDismiss={handleDismissVerify}
         />
       )}
-      <div className="min-h-screen bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#080d16] dark:bg-none dark:text-slate-100">
+      <div className="min-h-screen overflow-x-clip bg-[#f8fafc] bg-light-dot-grid text-[#0f172a] transition-colors duration-200 dark:bg-[#080d16] dark:bg-none dark:text-slate-100">
         <HeaderBar
         layoutMode={layoutMode}
         onLayoutModeChange={handleLayoutModeChange}
@@ -928,7 +928,7 @@ export function App() {
         isKillSwitchActive={killSwitchStatus.active}
       />
 
-      <main className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 pb-24 lg:px-6">
+      <main className="mx-auto w-full max-w-[1600px] space-y-4 sm:space-y-6 px-3.5 py-3.5 pb-24 sm:px-4 sm:py-6 sm:pb-16 lg:px-6">
         {killSwitchStatus.active && (
           <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-rose-500/80 bg-rose-50 px-5 py-4 text-rose-900 shadow-lg shadow-rose-600/10 dark:border-rose-500/70 dark:bg-rose-950/70 dark:text-rose-100 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
@@ -956,7 +956,7 @@ export function App() {
         )}
         {statusBanner && (
           <div
-            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-xs leading-snug sm:gap-3 sm:px-4 sm:py-2.5 ${
               statusBanner.type === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/10 dark:text-[#86F2D4]"
                 : statusBanner.type === "error"
@@ -1059,8 +1059,8 @@ export function App() {
           <>
             {/* 1. Full KPI Command Strip */}
             <section id="section-overview" className="scroll-mt-32 space-y-4">
-              <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col justify-between gap-2 lg:flex-row lg:items-center">
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
                   <span className="font-display text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Command Board ·{" "}
                     {activeFilter === "ALL"
@@ -1069,6 +1069,31 @@ export function App() {
                         : `Selected (${selectedBrokerSubset.join(", ")})`
                       : activeFilter}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleWorkspaceModeChange(
+                        effectiveMode === "REAL" ? "DEMO" : "REAL",
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition md:hidden ${
+                      effectiveMode === "REAL"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                    }`}
+                    title="Tap to switch workspace"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        effectiveMode === "REAL"
+                          ? "bg-emerald-500 dark:bg-emerald-400"
+                          : "bg-amber-500 dark:bg-amber-400"
+                      }`}
+                    />
+                    <span>
+                      {effectiveMode === "REAL" ? "Real Desk" : "Demo"}
+                    </span>
+                  </button>
                 </div>
 
                 {/* Timeframe Board Switcher (Overall | Monthly | Weekly) + Inline Period Navigator */}
