@@ -1,5 +1,6 @@
 // Shared server-side security utilities for Vercel Serverless endpoints (/api/chat, /api/proof)
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 declare const process: {
   env: Record<string, string | undefined>;

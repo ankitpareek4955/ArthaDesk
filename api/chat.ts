@@ -8,7 +8,7 @@ import {
   readBoundedJson,
   sanitizeTextInput,
   validateSupabaseBearerJwt,
-} from "./_security";
+} from "./_security.js";
 
 declare const process: {
   env: Record<string, string | undefined>;
