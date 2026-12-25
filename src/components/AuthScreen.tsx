@@ -139,6 +139,7 @@ interface AuthScreenProps {
   hasActiveDemoSession?: boolean;
   initialMode?: AuthMode;
   onPasswordResetComplete?: () => void;
+  noticeMessage?: string | null;
 }
 
 const PREVIEW_DAYS = [
@@ -162,6 +163,7 @@ export function AuthScreen({
   hasActiveDemoSession = false,
   initialMode = "signin",
   onPasswordResetComplete,
+  noticeMessage = null,
 }: AuthScreenProps) {
   const { isDark, toggleTheme } = useTheme();
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -626,6 +628,14 @@ export function AuthScreen({
                 : "Choose a strong new password for your ArthaDesk account."}
             </p>
           </div>
+
+          {/* Optional Notice Banner (e.g. Purchase Pro Pass requires login) */}
+          {noticeMessage && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#00B386]/35 bg-[#00B386]/10 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-[#6EE7C8]">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#00B386]" />
+              <span>{noticeMessage}</span>
+            </div>
+          )}
 
           {/* Sign In / Create Account Tabs */}
           {(mode === "signin" || mode === "signup") && (

@@ -6,17 +6,20 @@ import {
   Award,
   Briefcase,
   CheckCircle2,
+  CreditCard,
   Download,
   FileText,
   ListOrdered,
   LogOut,
   Plus,
+  RefreshCw,
   Save,
   Scale,
   Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
   User as UserIcon,
   X,
@@ -24,6 +27,13 @@ import {
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import type { WorkspaceMode } from "../hooks/useTradeLedger";
+import {
+  DEFAULT_BILLING_PLANS,
+  type BillingPlan,
+  type BillingPlanCode,
+  type PaymentOrderRecord,
+} from "../lib/billing";
+import type { PublicRouteId } from "./PublicCompliancePages";
 import {
   BROKER_ORDER,
   type BrokerAccount,
@@ -47,7 +57,7 @@ import {
 import { BrokerBadge } from "./BrokerBadge";
 import type { LayoutMode } from "./HeaderBar";
 
-export type ProfileDashboardTab = "OVERVIEW" | "RECORDS" | "SETTINGS";
+export type ProfileDashboardTab = "OVERVIEW" | "RECORDS" | "BILLING" | "SETTINGS";
 
 interface ProfileDashboardModalProps {
   isOpen: boolean;
@@ -61,6 +71,16 @@ interface ProfileDashboardModalProps {
   entries: LedgerEntry[];
   riskRules: RiskRulesConfig;
   isKillSwitchActive: boolean;
+  billingPlans?: BillingPlan[];
+  paymentOrders?: PaymentOrderRecord[];
+  isProActive?: boolean;
+  proUntil?: string | null;
+  daysRemaining?: number;
+  checkoutBusyCode?: string | null;
+  checkoutNotice?: { type: "ok" | "pending" | "err"; text: string } | null;
+  onBuyPlan?: (planCode: BillingPlanCode) => void;
+  onRefreshBilling?: () => void;
+  onOpenPublicRoute?: (route: PublicRouteId) => void;
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   onLayoutModeChange: (mode: LayoutMode) => void;
   onOpenBrokerFocus: (broker: BrokerName) => void;
@@ -84,6 +104,16 @@ export function ProfileDashboardModal({
   entries,
   riskRules,
   isKillSwitchActive,
+  billingPlans = DEFAULT_BILLING_PLANS,
+  paymentOrders = [],
+  isProActive = false,
+  proUntil = null,
+  daysRemaining = 0,
+  checkoutBusyCode = null,
+  checkoutNotice = null,
+  onBuyPlan,
+  onRefreshBilling,
+  onOpenPublicRoute,
   onWorkspaceModeChange,
   onLayoutModeChange,
   onOpenBrokerFocus,
@@ -476,6 +506,11 @@ export function ProfileDashboardModal({
                     id: "RECORDS",
                     label: `Trading Records (${allKpi.tradeCount})`,
                     icon: ListOrdered,
+                  },
+                  {
+                    id: "BILLING",
+                    label: isProActive ? "Pro Pass · Active" : "Pro Pass",
+                    icon: CreditCard,
                   },
                   { id: "SETTINGS", label: "Profile & Settings", icon: Settings },
                 ] as const
@@ -945,6 +980,204 @@ export function ProfileDashboardModal({
                   Showing latest 100 of {filteredRecords.length} matching records. Use the Running Balance Ledger for full history.
                 </p>
               )}
+            </div>
+          )}
+
+          {/* TAB: PRO PASS & BILLING */}
+          {activeTab === "BILLING" && (
+            <div className="space-y-5">
+              <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-700/60 dark:bg-[#0f172a]/90 sm:flex-row sm:items-center">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[#00B386]" />
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {isProActive && proUntil
+                        ? `ArthaDesk Pro Active until ${formatDateIN(proUntil.slice(0, 10))}`
+                        : "Free Tier Active"}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-num text-[10px] font-semibold uppercase tracking-wider ${
+                        isProActive
+                          ? "bg-emerald-500/15 text-[#00B386]"
+                          : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      {isProActive ? `${daysRemaining}d left` : "No Active Pass"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    One-time INR prepaid passes via Razorpay. Zero auto-debit mandates. Journaling &amp; analytics tools only (non-advisory).
+                  </p>
+                </div>
+
+                {onRefreshBilling && user && (
+                  <button
+                    type="button"
+                    onClick={onRefreshBilling}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#00B386]/50 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Refresh</span>
+                  </button>
+                )}
+              </div>
+
+              {checkoutNotice && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                    checkoutNotice.type === "ok"
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : checkoutNotice.type === "pending"
+                      ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                  }`}
+                >
+                  {checkoutNotice.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {billingPlans.map((plan) => {
+                  const isYearly = plan.duration_days >= 365;
+                  return (
+                    <div
+                      key={plan.code}
+                      className={`flex flex-col justify-between rounded-xl border p-4 ${
+                        isYearly
+                          ? "border-[#00B386] bg-emerald-50/40 dark:bg-[#00B386]/5"
+                          : "border-slate-200 bg-white dark:border-slate-700/60 dark:bg-[#0f172a]"
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                            {plan.name}
+                          </span>
+                          {isYearly && (
+                            <span className="rounded bg-[#00B386] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                              Best Value
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-2 flex items-baseline gap-1">
+                          <span className="font-num text-2xl font-bold text-slate-900 dark:text-white">
+                            ₹{Math.round(plan.amount_paise / 100)}
+                          </span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            / {plan.duration_days} days prepaid
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={checkoutBusyCode !== null}
+                        onClick={() => onBuyPlan?.(plan.code)}
+                        className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#00B386] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#009e77] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        <span>
+                          {checkoutBusyCode === plan.code
+                            ? "Opening Razorpay..."
+                            : isProActive
+                            ? `Extend +${plan.duration_days} Days`
+                            : !user
+                            ? "Sign In to Buy Pass"
+                            : `Buy ${plan.duration_days}-Day Pass`}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700/60 dark:bg-[#0f172a]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                    Past Payment Orders
+                  </h4>
+                  {onOpenPublicRoute && (
+                    <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenPublicRoute("pricing");
+                        }}
+                        className="hover:text-[#00B386]"
+                      >
+                        Full Plan Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenPublicRoute("refund-policy");
+                        }}
+                        className="hover:text-[#00B386]"
+                      >
+                        Refund Policy
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {!user ? (
+                  <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                    Sign in to view your Razorpay payment orders and active pass validity. Demo Preview stays completely unlocked for exploration.
+                  </p>
+                ) : paymentOrders.length === 0 ? (
+                  <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                    No prepaid orders yet.
+                  </p>
+                ) : (
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 dark:border-slate-700/60 dark:text-slate-400">
+                          <th className="py-2 pr-3">Date</th>
+                          <th className="py-2 pr-3">Plan</th>
+                          <th className="py-2 pr-3">Order ID</th>
+                          <th className="py-2 pr-3 text-right">Amount</th>
+                          <th className="py-2 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {paymentOrders.map((ord) => (
+                          <tr key={ord.id}>
+                            <td className="font-num py-2 pr-3 text-slate-700 dark:text-slate-300">
+                              {formatDateIN(ord.created_at.slice(0, 10))}
+                            </td>
+                            <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-200">
+                              {ord.plan_code}
+                            </td>
+                            <td className="font-num py-2 pr-3 text-[11px] text-slate-500 dark:text-slate-400">
+                              {ord.gateway_order_id}
+                            </td>
+                            <td className="font-num py-2 pr-3 text-right text-slate-800 dark:text-slate-200">
+                              ₹{(ord.amount_paise / 100).toFixed(0)}
+                            </td>
+                            <td className="py-2 text-right">
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                  ord.status === "paid"
+                                    ? "bg-emerald-500/15 text-[#00B386]"
+                                    : ord.status === "failed" ||
+                                      ord.status === "refunded"
+                                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-300"
+                                    : "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                                }`}
+                              >
+                                {ord.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

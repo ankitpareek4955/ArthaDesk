@@ -47,6 +47,10 @@ import {
   type ProfileDashboardTab,
 } from "./components/ProfileDashboardModal";
 import {
+  PublicCompliancePages,
+  type PublicRouteId,
+} from "./components/PublicCompliancePages";
+import {
   ProofVerifyBadge,
   PublicProofVerificationCard,
 } from "./components/ProofVerifyBadge";
@@ -59,6 +63,7 @@ import { SyncBrokersModal } from "./components/SyncGrowwModal";
 import { TaxCaReportModal } from "./components/TaxCaReportModal";
 import { TradingCalendar } from "./components/TradingCalendar";
 import { WeeklyBoardPanel } from "./components/WeeklyBoardPanel";
+import { useEntitlement } from "./hooks/useEntitlement";
 import {
   useTradeLedger,
   type NewEntryInput,
@@ -66,6 +71,7 @@ import {
 } from "./hooks/useTradeLedger";
 import { useBotStrategies } from "./hooks/useBotStrategies";
 import { useTheme } from "./context/ThemeContext";
+import { startRazorpayCheckout, type BillingPlanCode } from "./lib/billing";
 import { supabase } from "./lib/supabaseClient";
 import { isNativeApp } from "./utils/nativePlatform";
 import { LandingPage } from "./pages/LandingPage";
@@ -84,7 +90,7 @@ import {
   loadLocalFeeProfiles,
   saveSupabaseFeeProfile,
 } from "./utils/feeProfiles";
-import { formatINR, getTodayIST } from "./utils/formatters";
+import { formatDateIN, formatINR, getTodayIST } from "./utils/formatters";
 import {
   buildDailyCellMap,
   buildEquityCurve,
@@ -135,6 +141,33 @@ function loadRiskRulesForUser(userId?: string | null): RiskRulesConfig {
 
 type EntryStage = "LANDING" | "AUTH" | "DASHBOARD";
 
+const PUBLIC_ROUTE_SET = new Set<PublicRouteId>([
+  "pricing",
+  "refund-policy",
+  "contact",
+  "privacy",
+  "terms",
+]);
+
+function parsePublicRouteFromLocation(): PublicRouteId | null {
+  try {
+    const rawHash = window.location.hash.replace(/^#\/?/, "").trim();
+    const hashFirst = rawHash.split("?")[0]?.toLowerCase() as PublicRouteId;
+    if (PUBLIC_ROUTE_SET.has(hashFirst)) return hashFirst;
+
+    const baseUrl = import.meta.env.BASE_URL || "/";
+    let path = window.location.pathname || "/";
+    if (baseUrl.startsWith("/") && baseUrl !== "/" && path.startsWith(baseUrl)) {
+      path = path.slice(baseUrl.length);
+    }
+    const cleanSlug = path.replace(/^\/+|\/+$/g, "").toLowerCase() as PublicRouteId;
+    if (PUBLIC_ROUTE_SET.has(cleanSlug)) return cleanSlug;
+  } catch {
+    // Ignore URL parsing issues
+  }
+  return null;
+}
+
 export function App() {
   const {
     user,
@@ -168,9 +201,29 @@ export function App() {
   } = useTradeLedger();
 
   const botVault = useBotStrategies(user, user ? workspaceMode : "DEMO");
+  const {
+    plans: billingPlans,
+    orders: paymentOrders,
+    proUntil,
+    isProActive,
+    daysRemaining,
+    refreshEntitlement,
+    schedulePendingRefresh,
+  } = useEntitlement(user);
   const { isDark, toggleTheme } = useTheme();
   const [coldSplashDone, setColdSplashDone] = useState(false);
   const [oauthProcessing, setOauthProcessing] = useState(false);
+  const [publicRoute, setPublicRoute] = useState<PublicRouteId | null>(() =>
+    parsePublicRouteFromLocation(),
+  );
+  const [authNoticeMessage, setAuthNoticeMessage] = useState<string | null>(
+    null,
+  );
+  const [checkoutBusyCode, setCheckoutBusyCode] = useState<string | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<{
+    type: "ok" | "pending" | "err";
+    text: string;
+  } | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [feeProfileModalOpen, setFeeProfileModalOpen] = useState(false);
   const [feeProfiles, setFeeProfiles] = useState<
@@ -318,6 +371,114 @@ export function App() {
     const timer = window.setTimeout(() => setColdSplashDone(true), 700);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPublicRoute(parsePublicRouteFromLocation());
+    };
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("hashchange", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("hashchange", onPopState);
+    };
+  }, []);
+
+  const navigatePublicRoute = (route: PublicRouteId | null) => {
+    setPublicRoute(route);
+    try {
+      const base = import.meta.env.BASE_URL || "/";
+      if (
+        (window.location.protocol === "http:" ||
+          window.location.protocol === "https:") &&
+        base.startsWith("/")
+      ) {
+        const nextUrl = route ? `${base}${route}` : base;
+        window.history.pushState({}, document.title, nextUrl);
+      } else {
+        window.location.hash = route ? `#/${route}` : "";
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch {
+      // Ignore navigation history restrictions
+    }
+  };
+
+  const handleBuyPlan = async (planCode: BillingPlanCode) => {
+    if (!user || !supabase) {
+      setProfileModalOpen(false);
+      setPublicRoute(null);
+      setAuthNoticeMessage(
+        "Sign in or create an account to link your prepaid ArthaDesk Pro Pass.",
+      );
+      setEntryStage("AUTH");
+      return;
+    }
+
+    setCheckoutNotice(null);
+    setCheckoutBusyCode(planCode);
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        setAuthNoticeMessage(
+          "Your session expired. Sign in again to complete your Pro Pass purchase.",
+        );
+        setPublicRoute(null);
+        setEntryStage("AUTH");
+        setCheckoutBusyCode(null);
+        return;
+      }
+
+      const displayName =
+        typeof user.user_metadata?.full_name === "string"
+          ? user.user_metadata.full_name
+          : undefined;
+
+      await startRazorpayCheckout({
+        planCode,
+        accessToken,
+        userEmail: user.email,
+        userName: displayName,
+        onSuccess: (nextProUntil) => {
+          setCheckoutBusyCode(null);
+          setCheckoutNotice({
+            type: "ok",
+            text: `ArthaDesk Pro Pass activated until ${formatDateIN(nextProUntil.slice(0, 10))}.`,
+          });
+          void refreshEntitlement();
+        },
+        onPending: (msg) => {
+          setCheckoutBusyCode(null);
+          setCheckoutNotice({
+            type: "pending",
+            text: msg,
+          });
+          schedulePendingRefresh();
+        },
+        onError: (msg) => {
+          setCheckoutBusyCode(null);
+          setCheckoutNotice({
+            type: "err",
+            text: msg,
+          });
+        },
+        onDismiss: () => {
+          setCheckoutBusyCode(null);
+        },
+      });
+    } catch (err) {
+      setCheckoutBusyCode(null);
+      setCheckoutNotice({
+        type: "err",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Unable to open Razorpay Checkout.",
+      });
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -824,6 +985,27 @@ export function App() {
     );
   }
 
+  // Public KYC / Pricing / Policy Pages (accessible logged out, in Demo, or signed in)
+  if (publicRoute) {
+    return (
+      <>
+        <AppSplashLoader visible={splashVisible} message={splashMessage} />
+        <PublicCompliancePages
+          route={publicRoute}
+          plans={billingPlans}
+          isAuthenticated={Boolean(user)}
+          isProActive={isProActive}
+          proUntil={proUntil}
+          checkoutBusyCode={checkoutBusyCode}
+          checkoutNotice={checkoutNotice}
+          onNavigateRoute={(next) => navigatePublicRoute(next)}
+          onBackToApp={() => navigatePublicRoute(null)}
+          onBuyPlan={(code) => void handleBuyPlan(code)}
+        />
+      </>
+    );
+  }
+
   // Landing screen when user hasn't entered Dashboard/Auth (unless returning via logo)
   if (!user && entryStage === "LANDING") {
     return (
@@ -838,6 +1020,7 @@ export function App() {
         <LandingPage
           onLaunchDashboard={handleLaunchDashboard}
           onEnterGuestDemo={handleEnterDemo}
+          onOpenPublicRoute={(route) => navigatePublicRoute(route)}
         />
       </>
     );
@@ -856,8 +1039,12 @@ export function App() {
         )}
         <AuthScreen
           onEnterDemo={handleEnterDemo}
-          onBackToLanding={() => setEntryStage("LANDING")}
+          onBackToLanding={() => {
+            setAuthNoticeMessage(null);
+            setEntryStage("LANDING");
+          }}
           hasActiveDemoSession={enteredDemo}
+          noticeMessage={authNoticeMessage}
         />
       </>
     );
@@ -883,6 +1070,7 @@ export function App() {
             setWorkspaceMode("DEMO");
             setEntryStage("DASHBOARD");
           }}
+          onOpenPublicRoute={(route) => navigatePublicRoute(route)}
         />
       </>
     );
@@ -1016,6 +1204,11 @@ export function App() {
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         onOpenProfileDashboard={(tab) => {
           setProfileModalTab(tab);
+          setProfileModalOpen(true);
+        }}
+        isProActive={isProActive}
+        onOpenBilling={() => {
+          setProfileModalTab("BILLING");
           setProfileModalOpen(true);
         }}
         profileSummary={{
@@ -1796,6 +1989,51 @@ export function App() {
         )}
       </main>
 
+      <footer className="border-t border-[#E5E7EB] bg-white/70 py-5 pb-24 text-xs text-[#6B7280] dark:border-white/[0.08] dark:bg-[#151B23]/40 dark:text-[#8B949E] md:pb-6">
+        <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-3.5 sm:flex-row sm:px-6 lg:px-8">
+          <span>
+            ArthaDesk · Non-advisory trade journaling &amp; behavioral analytics
+          </span>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => navigatePublicRoute("pricing")}
+              className="transition hover:text-[#00B386]"
+            >
+              Pricing
+            </button>
+            <button
+              type="button"
+              onClick={() => navigatePublicRoute("refund-policy")}
+              className="transition hover:text-[#00B386]"
+            >
+              Refund Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => navigatePublicRoute("privacy")}
+              className="transition hover:text-[#00B386]"
+            >
+              Privacy
+            </button>
+            <button
+              type="button"
+              onClick={() => navigatePublicRoute("terms")}
+              className="transition hover:text-[#00B386]"
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => navigatePublicRoute("contact")}
+              className="transition hover:text-[#00B386]"
+            >
+              Contact
+            </button>
+          </div>
+        </div>
+      </footer>
+
       <DayDetailDrawer
         isOpen={drawerOpen}
         date={drawerDate}
@@ -1938,6 +2176,16 @@ export function App() {
         onOpenRiskRules={() => setRiskRulesModalOpen(true)}
         onOpenTaxReport={() => setTaxReportModalOpen(true)}
         onOpenImportModal={() => setImportModalOpen(true)}
+        billingPlans={billingPlans}
+        paymentOrders={paymentOrders}
+        isProActive={isProActive}
+        proUntil={proUntil}
+        daysRemaining={daysRemaining}
+        checkoutBusyCode={checkoutBusyCode}
+        checkoutNotice={checkoutNotice}
+        onBuyPlan={(code) => void handleBuyPlan(code)}
+        onRefreshBilling={() => void refreshEntitlement()}
+        onOpenPublicRoute={(route) => navigatePublicRoute(route)}
         onSignOut={async () => {
           await signOut();
           setEntryStage("LANDING");

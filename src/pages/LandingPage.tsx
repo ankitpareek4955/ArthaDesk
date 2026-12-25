@@ -8,12 +8,14 @@ import {
   Terminal,
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
+import type { PublicRouteId } from "../components/PublicCompliancePages";
 import type { BrokerFilter, BrokerName } from "../types/trading";
 import { formatINR } from "../utils/formatters";
 
 interface LandingPageProps {
   onLaunchDashboard: () => void;
   onEnterGuestDemo: () => void;
+  onOpenPublicRoute?: (route: PublicRouteId) => void;
 }
 
 interface PreviewDay {
@@ -349,6 +351,7 @@ function ZerodhaLogoMark() {
 export function LandingPage({
   onLaunchDashboard,
   onEnterGuestDemo,
+  onOpenPublicRoute,
 }: LandingPageProps) {
   const { isDark, toggleTheme } = useTheme();
   const [previewFilter, setPreviewFilter] = useState<BrokerFilter>("ALL");
@@ -442,6 +445,14 @@ export function LandingPage({
               ) : (
                 <Moon className="h-4 w-4 text-slate-700" />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenPublicRoute?.("pricing")}
+              className="hidden rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-emerald-500/40 hover:text-emerald-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:hover:border-emerald-400/40 dark:hover:text-emerald-300 sm:inline-flex"
+            >
+              Pricing
             </button>
 
             <a
@@ -788,13 +799,52 @@ export function LandingPage({
 
       {/* Minimal Footer */}
       <footer className="relative z-10 border-t border-slate-200 bg-gradient-to-b from-transparent to-slate-100 py-8 dark:border-white/10 dark:to-[#020305]">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-xs text-slate-500 sm:flex-row sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row sm:px-6">
           <span>
             ArthaDesk · Built by{" "}
             <strong className="font-medium text-slate-800 dark:text-slate-300">
               Ankit Pareek
             </strong>
           </span>
+          {onOpenPublicRoute && (
+            <div className="flex flex-wrap items-center justify-center gap-4 text-slate-600 dark:text-slate-400">
+              <button
+                type="button"
+                onClick={() => onOpenPublicRoute("pricing")}
+                className="transition hover:text-emerald-600 dark:hover:text-emerald-400"
+              >
+                Pricing
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPublicRoute("refund-policy")}
+                className="transition hover:text-emerald-600 dark:hover:text-emerald-400"
+              >
+                Refund Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPublicRoute("privacy")}
+                className="transition hover:text-emerald-600 dark:hover:text-emerald-400"
+              >
+                Privacy
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPublicRoute("terms")}
+                className="transition hover:text-emerald-600 dark:hover:text-emerald-400"
+              >
+                Terms
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenPublicRoute("contact")}
+                className="transition hover:text-emerald-600 dark:hover:text-emerald-400"
+              >
+                Contact
+              </button>
+            </div>
+          )}
           <a
             href="https://github.com/ankitpareek4955/ArthaDesk"
             target="_blank"

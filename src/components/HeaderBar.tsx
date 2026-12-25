@@ -7,6 +7,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  CreditCard,
   Download,
   FileSpreadsheet,
   Home,
@@ -87,6 +88,8 @@ interface HeaderBarProps {
   onOpenFeeProfiles?: () => void;
   onOpenCommandPalette: () => void;
   onOpenProfileDashboard?: (tab: ProfileDashboardTab) => void;
+  isProActive?: boolean;
+  onOpenBilling?: () => void;
   profileSummary?: {
     netPnl: number;
     tradeCount: number;
@@ -129,6 +132,8 @@ export function HeaderBar({
   onOpenFeeProfiles,
   onOpenCommandPalette,
   onOpenProfileDashboard,
+  isProActive = false,
+  onOpenBilling,
   profileSummary,
   tickerStats,
   isKillSwitchActive,
@@ -637,6 +642,33 @@ export function HeaderBar({
                         >
                           <ListOrdered className="h-3.5 w-3.5 text-indigo-500" />
                           <span>My Trading Records</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            if (onOpenBilling) {
+                              onOpenBilling();
+                            } else {
+                              onOpenProfileDashboard("BILLING");
+                            }
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <CreditCard className="h-3.5 w-3.5 text-[#00B386]" />
+                            <span>Pro Pass &amp; Billing</span>
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isProActive
+                                ? "bg-emerald-500/15 text-[#00B386]"
+                                : "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                            }`}
+                          >
+                            {isProActive ? "PRO" : "₹149"}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1439,17 +1471,45 @@ export function HeaderBar({
               )}
 
               {onOpenProfileDashboard && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileSheetOpen(false);
-                    onOpenProfileDashboard("OVERVIEW");
-                  }}
-                  className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
-                >
-                  <UserIcon className="h-3.5 w-3.5 text-[#00B386]" />
-                  <span>Trader Profile &amp; Settings</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileSheetOpen(false);
+                      if (onOpenBilling) {
+                        onOpenBilling();
+                      } else {
+                        onOpenProfileDashboard("BILLING");
+                      }
+                    }}
+                    className="flex h-10 w-full items-center justify-between rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <CreditCard className="h-3.5 w-3.5 text-[#00B386]" />
+                      <span>Pro Pass &amp; Billing</span>
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        isProActive
+                          ? "bg-emerald-500/15 text-[#00B386]"
+                          : "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                      }`}
+                    >
+                      {isProActive ? "PRO" : "₹149"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileSheetOpen(false);
+                      onOpenProfileDashboard("OVERVIEW");
+                    }}
+                    className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                  >
+                    <UserIcon className="h-3.5 w-3.5 text-[#00B386]" />
+                    <span>Trader Profile &amp; Settings</span>
+                  </button>
+                </>
               )}
 
               {!user ? (
