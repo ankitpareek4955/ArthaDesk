@@ -77,7 +77,7 @@ export function BrokerMatrix({
     <section className="space-y-4">
       {/* Expanded Single-Broker Strip (Hidden when All Brokers is selected) */}
       {focusedBrokerStats && (
-        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#00B386]/35 bg-[#00B386]/[0.04] px-5 py-4 transition-colors duration-200 dark:border-[#00B386]/30 dark:bg-[#151B23] lg:flex-row lg:items-center">
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#00B386]/35 bg-[#00B386]/[0.04] px-5 py-4 transition-colors duration-200 dark:border-[#00B386]/30 dark:bg-[#111827] lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-3">
             <BrokerBadge
               broker={focusedBrokerStats.broker.broker_name}
@@ -213,12 +213,12 @@ export function BrokerMatrix({
               }
               className={`cursor-pointer rounded-2xl border p-4 sm:p-5 transition-colors duration-200 ${
                 lockedSecondary
-                  ? "border-[#E5E7EB]/80 bg-white/80 opacity-85 hover:border-amber-400/60 dark:border-white/[0.06] dark:bg-[#151B23]/75"
+                  ? "border-slate-200/75 bg-white/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-amber-400/60 dark:border-[#1F2937] dark:bg-[#111827]/85"
                   : isSelected
-                  ? "border-[#00B386] bg-white ring-1 ring-[#00B386]/20 dark:border-[#00B386]/70 dark:bg-[#151B23]"
+                  ? "border-blue-500 bg-white ring-1 ring-blue-500/20 shadow-[0_1px_2px_rgba(37,99,235,0.08)] dark:border-blue-400/70 dark:bg-[#111827]"
                   : isZeroActivity
-                  ? "border-[#E5E7EB] bg-white hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16]"
-                  : "border-[#E5E7EB] bg-white hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16]"
+                  ? "border-slate-200/75 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700"
+                  : "border-slate-200/75 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700"
               }`}
             >
               <div className="flex items-center justify-between gap-2">

@@ -17,7 +17,7 @@ export function WeeklyBoardPanel({
   const isNetProfit = summary.weeklyNetPnl >= 0;
 
   return (
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+    <section className="space-y-4 rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827]">
       {/* Weekly Summary Header */}
       <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-3.5 dark:border-slate-700/60 lg:flex-row lg:items-center">
         <div className="flex items-center gap-2.5">

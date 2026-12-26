@@ -50,7 +50,7 @@
 }
 
 .mobile-fab-offset {
-  bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 768px) {
@@ -103,11 +103,11 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #f6f7f9;
 }
 
 html.dark ::-webkit-scrollbar-track {
-  background: #090b0f;
+  background: #0b1220;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -116,7 +116,7 @@ html.dark ::-webkit-scrollbar-track {
 }
 
 html.dark ::-webkit-scrollbar-thumb {
-  background: #222733;
+  background: #1f2937;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -124,5 +124,5 @@ html.dark ::-webkit-scrollbar-thumb {
 }
 
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #32394a;
+  background: #334155;
 }

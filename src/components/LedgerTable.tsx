@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownUp,
   Edit2,
@@ -35,6 +35,12 @@ interface LedgerTableProps {
   onEditEntry: (entry: EnrichedLedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
   onOpenTaxReport?: () => void;
+  externalFilter?: {
+    token: number;
+    strategy?: string;
+    segment?: string;
+    search?: string;
+  } | null;
 }
 
 const ENTRY_BADGES: Record<EntryType, string> = {
@@ -58,6 +64,7 @@ export function LedgerTable({
   onEditEntry,
   onDeleteEntry,
   onOpenTaxReport,
+  externalFilter = null,
 }: LedgerTableProps) {
   const dropdownBrokers = availableBrokers ?? BROKER_ORDER;
   const [search, setSearch] = useState("");
@@ -70,6 +77,13 @@ export function LedgerTable({
   const [newestFirst, setNewestFirst] = useState(true);
   const [lightboxEntry, setLightboxEntry] =
     useState<EnrichedLedgerEntry | null>(null);
+
+  useEffect(() => {
+    if (!externalFilter) return;
+    setStrategyFilter(externalFilter.strategy ?? "ALL");
+    setSegmentFilter(externalFilter.segment ?? "ALL");
+    setSearch(externalFilter.search ?? "");
+  }, [externalFilter?.token]);
 
   const { accessibleEntries, archivedCount } = useMemo(() => {
     if (isProActive) {
@@ -144,7 +158,7 @@ export function LedgerTable({
   ]);
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+    <section className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827]">
       <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-700/60">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
@@ -283,7 +297,7 @@ export function LedgerTable({
 
       <div className="mt-3 max-h-[560px] overflow-auto">
         <table className="w-full min-w-[1160px] border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-10 bg-white dark:bg-[#0f172a]">
+          <thead className="sticky top-0 z-10 bg-white dark:bg-[#111827]">
             <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-700/70 dark:text-slate-400">
               <th className="py-2.5 pr-3">Date</th>
               <th className="px-2.5 py-2.5">Broker</th>

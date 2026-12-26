@@ -113,6 +113,7 @@ interface ArthaChatProps {
     triggerFeature?: string,
     triggerDescription?: string,
   ) => void;
+  externalOpenToken?: number;
 }
 
 function loadInitialSettings(): ArthaChatSettings {
@@ -228,8 +229,21 @@ export function ArthaChat({
   onRequireSignIn,
   isProActive = true,
   onRequirePro,
+  externalOpenToken = 0,
 }: ArthaChatProps) {
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!externalOpenToken) return;
+    if (!isProActive) {
+      onRequirePro?.(
+        "Unlock ArthaChat AI Coach",
+        "ArthaChat F&O Trading Coach, live Quant rule audits, Cloud AI (Gemini/Groq), Strategy Vault & Bulk Import require ArthaDesk Pro Pass.",
+      );
+      return;
+    }
+    setIsOpen(true);
+  }, [externalOpenToken, isProActive]);
   const [cloudNotice, setCloudNotice] = useState<{
     type: "auth" | "rate";
     text: string;

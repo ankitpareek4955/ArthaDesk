@@ -127,7 +127,7 @@ export function AnalyticsCharts({
       {showCharts && (
       <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         {/* Combined Equity Curve (8 cols) */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 transition-colors duration-200 dark:border-white/[0.08] dark:bg-[#151B23] xl:col-span-8">
+        <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors duration-150 dark:border-[#1F2937] dark:bg-[#111827] xl:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -228,7 +228,7 @@ export function AnalyticsCharts({
         </div>
 
         {/* Monthly P&L Bar Chart (4 cols) */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 transition-colors duration-200 dark:border-white/[0.08] dark:bg-[#151B23] xl:col-span-4">
+        <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors duration-150 dark:border-[#1F2937] dark:bg-[#111827] xl:col-span-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -313,7 +313,7 @@ export function AnalyticsCharts({
       {showDeep && isProActive && (
       <>
       <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:col-span-7">
+        <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-7">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Segment Contribution
@@ -384,7 +384,7 @@ export function AnalyticsCharts({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:col-span-5">
+        <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-5">
           <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
             Broker Net P&amp;L Share
           </h3>
@@ -446,7 +446,7 @@ export function AnalyticsCharts({
       </div>
 
       {/* Strategy Performance Card */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)]">
+      <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827]">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-700/60">
           <div>
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -541,7 +541,7 @@ export function AnalyticsCharts({
       {/* Cost of Mistakes & Expiry Day vs Normal Day Analytics */}
       <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
         {/* Cost of Mistakes Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:col-span-7">
+        <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-7">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-700/60">
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -627,7 +627,7 @@ export function AnalyticsCharts({
         </div>
 
         {/* Expiry Day vs Normal Day Comparison Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:col-span-5">
+        <div className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827] lg:col-span-5">
           <div className="border-b border-slate-100 pb-3 dark:border-slate-700/60">
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               Expiry vs. Non-Expiry Performance

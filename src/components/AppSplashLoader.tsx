@@ -36,8 +36,8 @@ export function AppSplashLoader({
         visible ? "opacity-100" : "pointer-events-none opacity-0"
       } ${
         subtleBackdrop
-          ? "bg-white/85 backdrop-blur-sm dark:bg-[#0B1117]/85"
-          : "bg-white dark:bg-[#0B1117]"
+          ? "bg-white/85 backdrop-blur-sm dark:bg-[#0B1220]/85"
+          : "bg-white dark:bg-[#0B1220]"
       }`}
     >
       <div className="relative flex h-20 w-20 items-center justify-center">
@@ -77,7 +77,7 @@ export function AppSplashLoader({
         </svg>
 
         {/* Centered AD geometric mark */}
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F7F9FB] shadow-xs dark:border-white/[0.08] dark:bg-[#151B23]">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F7F9FB] shadow-xs dark:border-[#1F2937] dark:bg-[#111827]">
           <svg
             viewBox="0 0 24 24"
             className="h-5 w-5"
@@ -131,7 +131,7 @@ export function DashboardSkeleton() {
             {[0, 1, 2, 3].map((idx) => (
               <div
                 key={idx}
-                className="rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-white/[0.08] dark:bg-[#151B23]"
+                className="rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-[#1F2937] dark:bg-[#111827]"
               >
                 <div className="flex items-center justify-between">
                   <div className="h-3 w-28 rounded bg-slate-200/80 dark:bg-white/[0.07]" />
@@ -147,7 +147,7 @@ export function DashboardSkeleton() {
             {[0, 1].map((idx) => (
               <div
                 key={idx}
-                className="h-36 rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-white/[0.08] dark:bg-[#151B23]"
+                className="h-36 rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-[#1F2937] dark:bg-[#111827]"
               >
                 <div className="h-4 w-24 rounded bg-slate-200/80 dark:bg-white/[0.07]" />
                 <div className="mt-4 h-6 w-32 rounded bg-slate-200/90 dark:bg-white/[0.08]" />
@@ -158,12 +158,12 @@ export function DashboardSkeleton() {
         </div>
 
         <div className="space-y-5">
-          <div className="h-56 rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-white/[0.08] dark:bg-[#151B23]">
+          <div className="h-56 rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-[#1F2937] dark:bg-[#111827]">
             <div className="h-4 w-32 rounded bg-slate-200/80 dark:bg-white/[0.07]" />
             <div className="mt-5 h-24 w-full rounded-xl bg-slate-100 dark:bg-white/[0.05]" />
             <div className="mt-4 h-4 w-40 rounded bg-slate-100 dark:bg-white/[0.05]" />
           </div>
-          <div className="h-64 rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-white/[0.08] dark:bg-[#151B23]">
+          <div className="h-64 rounded-2xl border border-[#E5E7EB] bg-white p-5 dark:border-[#1F2937] dark:bg-[#111827]">
             <div className="h-4 w-28 rounded bg-slate-200/80 dark:bg-white/[0.07]" />
             <div className="mt-4 space-y-3">
               {[0, 1, 2, 3].map((row) => (
