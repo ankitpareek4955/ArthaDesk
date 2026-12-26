@@ -95,6 +95,8 @@ export function DeskSidebarCards({
       sub: "Groww, Zerodha, Upstox & Angel One",
       icon: FileSpreadsheet,
       tintClass: "bg-emerald-500/10 text-[#00B386]",
+      isPro: true,
+      proFeature: "Unlock Broker Sync & Auto-Import",
       onClick: onOpenSyncReport,
     },
     {

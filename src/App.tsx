@@ -47,6 +47,7 @@ import {
   ProfileDashboardModal,
   type ProfileDashboardTab,
 } from "./components/ProfileDashboardModal";
+import { ProLockBadge } from "./components/ProLockBadge";
 import { ProUpgradeModal } from "./components/ProUpgradeModal";
 import {
   PublicCompliancePages,
@@ -660,16 +661,16 @@ export function App() {
     broker: BrokerName = "Groww",
     tab: "REPORT" | "SCREENSHOT" | "SNAPSHOT" = "REPORT",
   ) => {
-    const primaryName = primaryBroker?.broker_name ?? "Groww";
-    if (!hasProAccess && (broker !== primaryName || tab === "SCREENSHOT")) {
+    if (!hasProAccess) {
       openBillingPaywall(
         tab === "SCREENSHOT"
           ? "Unlock OCR Screenshot Sync"
-          : "Unlock Multi-Broker Desk",
+          : "Unlock Broker Sync & Auto-Import",
+        "Automated statement import (.xlsx/.csv), Screenshot OCR, and 10-Second Snapshot Sync across Groww, Upstox, Angel One, and Zerodha require ArthaDesk Pro Pass.",
       );
       return;
     }
-    setSyncInitialBroker(!hasProAccess ? primaryName : broker);
+    setSyncInitialBroker(broker);
     setSyncInitialTab(tab);
     setSyncModalOpen(true);
   };
@@ -1413,6 +1414,7 @@ export function App() {
                 >
                   <Zap className="h-3.5 w-3.5" />
                   <span>Sync Brokers</span>
+                  {!hasProAccess && <ProLockBadge compact />}
                 </button>
                 <button
                   type="button"
@@ -2227,6 +2229,8 @@ export function App() {
           entries={visibleEntries}
           enrichedEntries={enrichedEntries}
           isDemoMode={isDemoMode}
+          isProActive={hasProAccess}
+          onRequirePro={openBillingPaywall}
           onBulkImport={bulkImportEntries}
           onRestoreBackup={restoreBackupJSON}
           onResetDemo={resetDemoData}

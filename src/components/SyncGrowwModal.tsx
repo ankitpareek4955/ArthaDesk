@@ -940,6 +940,7 @@ export function SyncGrowwModal({
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             <span>1. Upload P&amp;L Report</span>
+            {!isProActive && <ProLockBadge compact />}
           </button>
           <button
             type="button"
@@ -971,11 +972,24 @@ export function SyncGrowwModal({
           >
             <Zap className="h-3.5 w-3.5" />
             <span>3. 10-Second Sync</span>
+            {!isProActive && <ProLockBadge compact />}
           </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          {!isProActive && onRequirePro && tab !== "SCREENSHOT" && (
+            <ProGateBanner
+              title="Broker Sync & Auto-Import (Pro)"
+              description="Automated statement import (.xlsx/.csv), Screenshot OCR, and 10-Second Snapshot Sync for Groww, Zerodha, Upstox & Angel One require ArthaDesk Pro Pass. Manual + Log Trade remains free."
+              ctaLabel="Unlock Broker Sync (PRO)"
+              onUnlock={() => {
+                onClose();
+                onRequirePro("Unlock Broker Sync & Auto-Import");
+              }}
+            />
+          )}
+
           {errorMsg && (
             <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/35 dark:bg-red-500/10 dark:text-red-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -984,7 +998,7 @@ export function SyncGrowwModal({
           )}
 
           {/* TAB 1: UPLOAD P&L REPORT */}
-          {tab === "REPORT" && (
+          {isProActive && tab === "REPORT" && (
             <>
               <label
                 onDragOver={(e) => {
@@ -1970,7 +1984,7 @@ export function SyncGrowwModal({
           )}
 
           {/* TAB 3: QUICK DAILY SNAPSHOT (10-SECOND SYNC) */}
-          {tab === "SNAPSHOT" && (
+          {isProActive && tab === "SNAPSHOT" && (
             <form onSubmit={handleSnapshotSubmit} className="space-y-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#1C212C] dark:bg-[#10131A]">
                 <div className="mb-1.5 flex items-center justify-between">

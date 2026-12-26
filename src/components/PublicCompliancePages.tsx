@@ -205,11 +205,10 @@ export function PublicCompliancePages({
                   </p>
                   <ul className="mt-5 space-y-2.5 text-xs text-[#374151] dark:text-slate-300">
                     {[
-                      "1 Primary broker ledger + manual + Log Trade",
-                      "Basic CSV/Excel (SheetJS) statement import",
+                      "1 Primary broker (Groww) ledger + manual + Log Trade",
                       "Latest 30 days or 50 recent entries (older entries archived safely)",
                       "Day-wise P&L calendar, Equity Curve & Monthly P&L",
-                      "3/day ArthaChat Quant preview & Demo Preview mode",
+                      "Indian F&O statutory fee calculator & Demo Preview mode",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-2">
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00B386]" />
@@ -248,10 +247,10 @@ export function PublicCompliancePages({
                   </p>
                   <ul className="mt-5 space-y-2.5 text-xs text-[#374151] dark:text-slate-300">
                     {[
-                      "Multi-broker accounts (Groww, Upstox, Angel One, Zerodha) & custom fee profiles",
-                      "OCR Screenshot Sync (Tesseract) & Voice-to-Log trade entry",
+                      "Groww, Upstox, Angel One & Zerodha Broker Sync (CSV/Excel, OCR & 10s Snapshot)",
+                      "Full ArthaChat AI Coach (Cloud AI + Quant), Strategy Vault & Bulk Import",
+                      "Multi-broker accounts, Voice-to-Log & custom Broker Fee Profiles",
                       "Unlimited trading history + Deep Analytics (Mistakes, Strategy, Expiry)",
-                      "Unlimited Cloud AI ArthaChat, Strategy Vault & Bulk Import",
                       "Polygon Amoy Merkle proofs & CA ITR-3 CSV/PDF exports",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-2">

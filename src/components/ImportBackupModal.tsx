@@ -25,6 +25,7 @@ import {
   exportLedgerToCSV,
   parseBrokerReportFile,
 } from "../utils/importParsers";
+import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
 
 interface ImportBackupModalProps {
   isOpen: boolean;
@@ -33,6 +34,11 @@ interface ImportBackupModalProps {
   entries: LedgerEntry[];
   enrichedEntries: EnrichedLedgerEntry[];
   isDemoMode: boolean;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
   onBulkImport: (rows: ParsedImportRow[]) => Promise<number>;
   onRestoreBackup: (rawJson: string, mode: "merge" | "replace") => Promise<void>;
   onResetDemo: () => void;
@@ -51,6 +57,8 @@ export function ImportBackupModal({
   entries,
   enrichedEntries,
   isDemoMode,
+  isProActive = true,
+  onRequirePro,
   onBulkImport,
   onRestoreBackup,
   onResetDemo,
@@ -59,7 +67,7 @@ export function ImportBackupModal({
   feeProfiles,
   riskRules,
 }: ImportBackupModalProps) {
-  const [tab, setTab] = useState<ModalTab>("GROWW");
+  const [tab, setTab] = useState<ModalTab>(isProActive ? "GROWW" : "BACKUP");
   const [secondaryBroker, setSecondaryBroker] = useState<BrokerName>("Zerodha");
   const [parsedRows, setParsedRows] = useState<ParsedImportRow[]>([]);
   const [summaryMsg, setSummaryMsg] = useState<string>("");
@@ -199,34 +207,46 @@ export function ImportBackupModal({
           <button
             type="button"
             onClick={() => {
+              if (!isProActive && onRequirePro) {
+                onClose();
+                onRequirePro("Unlock Broker Sync & Auto-Import");
+                return;
+              }
               setTab("GROWW");
               setParsedRows([]);
               setSummaryMsg("");
               setErrorMsg("");
             }}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
               tab === "GROWW"
                 ? "bg-emerald-600 text-white dark:bg-[#00D09C] dark:text-[#06120E]"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            Groww Excel / CSV
+            <span>Groww Excel / CSV</span>
+            {!isProActive && <ProLockBadge compact />}
           </button>
           <button
             type="button"
             onClick={() => {
+              if (!isProActive && onRequirePro) {
+                onClose();
+                onRequirePro("Unlock Broker Sync & Auto-Import");
+                return;
+              }
               setTab("SECONDARY");
               setParsedRows([]);
               setSummaryMsg("");
               setErrorMsg("");
             }}
-            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-semibold transition ${
               tab === "SECONDARY"
                 ? "bg-slate-900 text-white dark:bg-[#1B212D]"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            Zerodha / Upstox / Angel
+            <span>Zerodha / Upstox / Angel</span>
+            {!isProActive && <ProLockBadge compact />}
           </button>
           <button
             type="button"
@@ -253,6 +273,17 @@ export function ImportBackupModal({
           )}
 
           {(tab === "GROWW" || tab === "SECONDARY") && (
+            !isProActive && onRequirePro ? (
+              <ProGateBanner
+                title="Broker Sync & Auto-Import (Pro)"
+                description="Groww Excel/CSV statement imports and secondary broker imports require ArthaDesk Pro Pass. Manual + Log Trade and JSON Backup remain free."
+                ctaLabel="Unlock Broker Sync (PRO)"
+                onUnlock={() => {
+                  onClose();
+                  onRequirePro("Unlock Broker Sync & Auto-Import");
+                }}
+              />
+            ) : (
             <>
               {tab === "SECONDARY" && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#1C212C] dark:bg-[#10131A]">
@@ -399,6 +430,7 @@ export function ImportBackupModal({
                 </div>
               )}
             </>
+            )
           )}
 
           {tab === "BACKUP" && (

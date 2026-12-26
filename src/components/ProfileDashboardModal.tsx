@@ -54,6 +54,7 @@ import {
 } from "../utils/ledgerAnalytics";
 import { BrokerBadge } from "./BrokerBadge";
 import type { LayoutMode } from "./HeaderBar";
+import { ProLockBadge } from "./ProLockBadge";
 
 export type ProfileDashboardTab = "OVERVIEW" | "RECORDS" | "BILLING" | "SETTINGS";
 
@@ -581,6 +582,9 @@ export function ProfileDashboardModal({
                     const bName = s.broker.broker_name;
                     const theme = BROKER_THEMES[bName];
                     const isProfit = s.netPnl >= 0;
+                    const canUsePro = workspaceMode === "DEMO" || isProActive;
+                    const syncLocked = !canUsePro;
+                    const focusLocked = !canUsePro && !s.broker.is_primary;
 
                     return (
                       <div
@@ -597,23 +601,38 @@ export function ProfileDashboardModal({
                               type="button"
                               onClick={() => {
                                 onClose();
+                                if (syncLocked && onOpenUpgradeModal) {
+                                  onOpenUpgradeModal(
+                                    "Unlock Broker Sync & Auto-Import",
+                                  );
+                                  return;
+                                }
                                 onSyncBroker(bName);
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-100 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
                             >
                               <Zap className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                               <span>Sync</span>
+                              {syncLocked && <ProLockBadge compact />}
                             </button>
                             <button
                               type="button"
                               onClick={() => {
                                 onClose();
+                                if (focusLocked && onOpenUpgradeModal) {
+                                  onOpenUpgradeModal("Unlock Multi-Broker Desk");
+                                  return;
+                                }
                                 onOpenBrokerFocus(bName);
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
                             >
                               <span>Focus</span>
-                              <ArrowUpRight className="h-3 w-3" />
+                              {focusLocked ? (
+                                <ProLockBadge compact />
+                              ) : (
+                                <ArrowUpRight className="h-3 w-3" />
+                              )}
                             </button>
                           </div>
                         </div>
@@ -1060,11 +1079,10 @@ export function ProfileDashboardModal({
                       Free Tier (₹0 forever)
                     </p>
                     <ul className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-                      <li>• 1 Primary broker + manual + Log Trade</li>
-                      <li>• Basic CSV/Excel (SheetJS) statement import</li>
+                      <li>• 1 Primary broker (Groww) + manual + Log Trade</li>
                       <li>• Latest 30 days / 50 entries (older history preserved)</li>
                       <li>• Basic Equity Curve, Monthly P&amp;L &amp; Calendar</li>
-                      <li>• 3/day ArthaChat Quant preview</li>
+                      <li>• Indian F&amp;O statutory fee &amp; lot calculator</li>
                     </ul>
                   </div>
                   <div className="rounded-lg border border-[#00B386]/35 bg-emerald-50/40 p-3 dark:bg-[#00B386]/5">
@@ -1072,10 +1090,10 @@ export function ProfileDashboardModal({
                       Pro Pass (₹149 / 30d · ₹999 / 1y)
                     </p>
                     <ul className="mt-2 space-y-1 text-[11px] text-slate-700 dark:text-slate-200">
-                      <li>• Multi-broker workspaces &amp; custom fee profiles</li>
-                      <li>• OCR Screenshot &amp; Voice-to-Log trade entry</li>
+                      <li>• Groww, Upstox, Angel One &amp; Zerodha Broker Sync (CSV/OCR/10s)</li>
+                      <li>• Full ArthaChat AI Coach, Strategy Vault &amp; Bulk Import</li>
+                      <li>• Multi-broker workspaces, Voice-to-Log &amp; custom Fee Profiles</li>
                       <li>• Full history + Deep Strategy/Mistake/Expiry Analytics</li>
-                      <li>• Unlimited Cloud AI ArthaChat &amp; Strategy Vault</li>
                       <li>• Polygon Merkle Proofs &amp; CA ITR-3 CSV/PDF export</li>
                     </ul>
                   </div>

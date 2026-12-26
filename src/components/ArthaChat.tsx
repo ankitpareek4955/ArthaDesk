@@ -51,25 +51,10 @@ import {
   type ServerChatStatus,
 } from "../utils/arthaChatEngine";
 import { formatINR } from "../utils/formatters";
-import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
+import { ProLockBadge } from "./ProLockBadge";
 
 const API_KEY_STORAGE_KEY = "arthachat_api_key";
 const SETTINGS_STORAGE_KEY = "arthachat_settings_v1";
-const FREE_DAILY_QUANT_LIMIT = 3;
-
-function getFreeUsageStorageKey(todayIST: string): string {
-  return `arthachat_free_daily_${todayIST}`;
-}
-
-function readFreeChatUsage(todayIST: string): number {
-  try {
-    const raw = localStorage.getItem(getFreeUsageStorageKey(todayIST));
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
-  } catch {
-    return 0;
-  }
-}
 
 type ArthaChatTab = "CHAT" | "VAULT" | "BULK" | "RULES";
 
@@ -245,17 +230,16 @@ export function ArthaChat({
   onRequirePro,
 }: ArthaChatProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [freeUsedToday, setFreeUsedToday] = useState<number>(() =>
-    readFreeChatUsage(todayIST),
-  );
   const [cloudNotice, setCloudNotice] = useState<{
     type: "auth" | "rate";
     text: string;
   } | null>(null);
 
   useEffect(() => {
-    setFreeUsedToday(readFreeChatUsage(todayIST));
-  }, [todayIST]);
+    if (!isProActive && isOpen) {
+      setIsOpen(false);
+    }
+  }, [isProActive, isOpen]);
 
   useEffect(() => {
     const handleAndroidBack = (evt: Event) => {
@@ -381,7 +365,6 @@ export function ArthaChat({
   const activeDetectedModel =
     settings.provider === "groq" ? activeGroqModel : activeGeminiModel;
   const deskContextLabel = isDemoMode || workspaceMode === "DEMO" ? "Demo Desk" : "Live Desk";
-  const isFreeLimitReached = !isProActive && freeUsedToday >= FREE_DAILY_QUANT_LIMIT;
 
   useEffect(() => {
     let active = true;
@@ -429,12 +412,12 @@ export function ArthaChat({
     const raw = (overrideText ?? chatInput).trim();
     if (!raw || sending) return;
 
-    if (!isProActive && freeUsedToday >= FREE_DAILY_QUANT_LIMIT) {
-      setCloudNotice({
-        type: "rate",
-        text: `Free daily preview limit (${FREE_DAILY_QUANT_LIMIT}/${FREE_DAILY_QUANT_LIMIT}) reached. Upgrade to Pro for unlimited Cloud AI.`,
-      });
-      onRequirePro?.("Unlock Cloud AI ArthaChat");
+    if (!isProActive) {
+      setIsOpen(false);
+      onRequirePro?.(
+        "Unlock ArthaChat AI Coach",
+        "ArthaChat F&O Trading Coach, live Quant rule audits, Cloud AI (Gemini/Groq), Strategy Vault & Bulk Import require ArthaDesk Pro Pass.",
+      );
       return;
     }
 
@@ -456,7 +439,7 @@ export function ArthaChat({
 
     try {
       let accessToken: string | undefined;
-      if (isProActive && supabase && workspaceMode === "REAL") {
+      if (supabase && workspaceMode === "REAL") {
         const { data: sessionData } = await supabase.auth.getSession();
         accessToken = sessionData?.session?.access_token;
       }
@@ -467,7 +450,6 @@ export function ArthaChat({
         detectedModel,
         usedProvider,
         requiresSignInForCloud,
-        requiresPro,
         rateLimitMessage,
       } = await runArthaChatTurn({
         userText: raw,
@@ -476,30 +458,11 @@ export function ArthaChat({
         strategies,
         settings,
         accessToken,
-        forceLocalQuantOnly: !isProActive,
         onSaveStrategyCommand: onAddStrategy,
         onAddRuleCommand: onAddRule,
       });
 
-      if (!isProActive) {
-        const nextCount = freeUsedToday + 1;
-        setFreeUsedToday(nextCount);
-        try {
-          localStorage.setItem(
-            getFreeUsageStorageKey(todayIST),
-            String(nextCount),
-          );
-        } catch {
-          // Ignore storage quota errors
-        }
-      }
-
-      if (requiresPro && onRequirePro) {
-        setCloudNotice({
-          type: "rate",
-          text: "Strategy Vault & Cloud AI require ArthaDesk Pro Pass.",
-        });
-      } else if (rateLimitMessage) {
+      if (rateLimitMessage) {
         setCloudNotice({ type: "rate", text: rateLimitMessage });
       } else if (requiresSignInForCloud && hasCloudKey) {
         setCloudNotice({
@@ -665,10 +628,31 @@ export function ArthaChat({
           )}
           <button
             type="button"
-            onClick={() => setIsOpen(true)}
-            aria-label="Open ArthaChat Trading Coach"
-            title="Open ArthaChat Trading Coach"
-            className={`relative inline-flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/40 bg-white text-xs font-semibold text-slate-900 shadow-lg shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:border-emerald-500 dark:border-emerald-500/40 dark:bg-slate-900 dark:text-white dark:shadow-black/60 dark:hover:border-emerald-400 ${
+            onClick={() => {
+              if (!isProActive && onRequirePro) {
+                onRequirePro(
+                  "Unlock ArthaChat AI Coach",
+                  "ArthaChat F&O Trading Coach, live Quant rule audits, Cloud AI (Gemini/Groq), Strategy Vault & Bulk Import require ArthaDesk Pro Pass.",
+                );
+                return;
+              }
+              setIsOpen(true);
+            }}
+            aria-label={
+              isProActive
+                ? "Open ArthaChat Trading Coach"
+                : "Unlock ArthaChat Trading Coach (PRO)"
+            }
+            title={
+              isProActive
+                ? "Open ArthaChat Trading Coach"
+                : "ArthaChat AI Coach requires ArthaDesk Pro Pass"
+            }
+            className={`relative inline-flex h-12 w-12 items-center justify-center rounded-full border bg-white text-xs font-semibold text-slate-900 shadow-lg transition hover:-translate-y-0.5 dark:bg-slate-900 dark:text-white dark:shadow-black/60 ${
+              !isProActive
+                ? "border-amber-500/45 shadow-amber-950/15 hover:border-amber-500 dark:border-amber-400/40 dark:hover:border-amber-400"
+                : "border-emerald-500/40 shadow-emerald-950/15 hover:border-emerald-500 dark:border-emerald-500/40 dark:hover:border-emerald-400"
+            } ${
               launcherCompact
                 ? "md:h-10 md:w-10 md:p-0"
                 : "md:h-auto md:w-auto md:gap-2 md:px-3.5 md:py-2"
@@ -679,22 +663,37 @@ export function ArthaChat({
             >
               <span
                 className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                  liveDeskContext.audit.todayBreaches.length > 0
+                  !isProActive
+                    ? "bg-amber-400"
+                    : liveDeskContext.audit.todayBreaches.length > 0
                     ? "bg-red-500"
                     : "bg-emerald-400 dark:bg-[#00D09C]"
                 }`}
               />
               <span
                 className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
-                  liveDeskContext.audit.todayBreaches.length > 0
+                  !isProActive
+                    ? "bg-amber-500"
+                    : liveDeskContext.audit.todayBreaches.length > 0
                     ? "bg-red-600"
                     : "bg-emerald-500 dark:bg-[#00D09C]"
                 }`}
               />
             </span>
-            <Bot className="h-5 w-5 shrink-0 text-emerald-600 dark:text-[#00D09C] md:h-4 md:w-4" />
+            <Bot
+              className={`h-5 w-5 shrink-0 md:h-4 md:w-4 ${
+                !isProActive
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-emerald-600 dark:text-[#00D09C]"
+              }`}
+            />
             {!launcherCompact && <span className="hidden md:inline">ArthaChat</span>}
-            {!launcherCompact && liveDeskContext.audit.todayBreaches.length > 0 && (
+            {!launcherCompact && !isProActive && (
+              <span className="hidden md:inline-flex">
+                <ProLockBadge compact />
+              </span>
+            )}
+            {!launcherCompact && isProActive && liveDeskContext.audit.todayBreaches.length > 0 && (
               <span className="hidden rounded-full bg-red-600 px-1.5 py-0.5 font-num text-[10px] font-bold text-white md:inline">
                 !
               </span>
@@ -704,7 +703,7 @@ export function ArthaChat({
       )}
 
       {/* Drawer Backdrop & Responsive Container */}
-      {isOpen && (
+      {isOpen && isProActive && (
         <div className="fixed inset-0 z-[9999] flex justify-end bg-black/50 backdrop-blur-[2px]">
           {/* Click backdrop to close */}
           <div
@@ -748,9 +747,7 @@ export function ArthaChat({
                       }`}
                     >
                       <Sparkles className="h-2.5 w-2.5" />
-                      {!isProActive
-                        ? `Quant Preview (${Math.min(freeUsedToday, FREE_DAILY_QUANT_LIMIT)}/${FREE_DAILY_QUANT_LIMIT})`
-                        : hasCloudKey
+                      {hasCloudKey
                         ? activeDetectedModel
                           ? `AI · ${activeDetectedModel}`
                           : "AI Connected"
@@ -809,7 +806,6 @@ export function ArthaChat({
                 >
                   <Layers className="h-3 w-3 shrink-0" />
                   <span className="truncate">Vault ({strategies.length})</span>
-                  {!isProActive && <ProLockBadge compact />}
                 </button>
                 <button
                   type="button"
@@ -822,7 +818,6 @@ export function ArthaChat({
                 >
                   <FileUp className="h-3 w-3 shrink-0" />
                   <span className="truncate">Bulk Import</span>
-                  {!isProActive && <ProLockBadge compact />}
                 </button>
                 <button
                   type="button"
@@ -1127,20 +1122,6 @@ export function ArthaChat({
                     ))}
                   </div>
 
-                  {isFreeLimitReached && onRequirePro && (
-                    <div className="mb-2">
-                      <ProGateBanner
-                        compact
-                        title="Daily Free Quant Preview Reached (3/3)"
-                        description="Upgrade to Pro Pass for unlimited Cloud AI ArthaChat audits, Groq/Gemini reasoning & Strategy Vault."
-                        ctaLabel="Unlock Unlimited AI (PRO)"
-                        onUnlock={() => {
-                          setIsOpen(false);
-                          onRequirePro("Unlock Cloud AI ArthaChat");
-                        }}
-                      />
-                    </div>
-                  )}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -1152,13 +1133,7 @@ export function ArthaChat({
                       type="text"
                       value={chatInput}
                       onChange={(e) => setChatInput(e.target.value)}
-                      placeholder={
-                        isFreeLimitReached
-                          ? "Daily 3/3 Free preview used — Upgrade to Pro"
-                          : isProActive
-                          ? 'Ask coach or "save strategy: ..."'
-                          : `Ask Quant preview (${Math.max(0, FREE_DAILY_QUANT_LIMIT - freeUsedToday)} left today)...`
-                      }
+                      placeholder='Ask coach or "save strategy: ..."'
                       style={{ touchAction: "manipulation" }}
                       className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-[#222835] dark:bg-[#090B0F] dark:text-white dark:placeholder-slate-500 dark:focus:border-[#00D09C]/60 sm:text-xs"
                     />
@@ -1177,19 +1152,6 @@ export function ArthaChat({
 
             {/* TAB 2: STRATEGY VAULT */}
             {activeTab === "VAULT" && (
-              !isProActive && onRequirePro ? (
-                <div className="flex-1 overflow-y-auto px-4 py-4">
-                  <ProGateBanner
-                    title="Strategy Vault (bot_strategies) · PRO"
-                    description="Your existing saved strategies remain safely preserved. Upgrade to Pro Pass to manage setups, load the 16-strategy Indian F&O playbook, or auto-audit trades against each strategy."
-                    ctaLabel="Unlock Strategy Vault (PRO)"
-                    onUnlock={() => {
-                      setIsOpen(false);
-                      onRequirePro("Unlock Cloud AI ArthaChat");
-                    }}
-                  />
-                </div>
-              ) : (
               <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
@@ -1487,24 +1449,10 @@ export function ArthaChat({
                   })}
                 </div>
               </div>
-              )
             )}
 
             {/* TAB 3: BULK IMPORT */}
             {activeTab === "BULK" && (
-              !isProActive && onRequirePro ? (
-                <div className="flex-1 overflow-y-auto px-4 py-4">
-                  <ProGateBanner
-                    title="Bulk Playbook Import · PRO"
-                    description="Upgrade to ArthaDesk Pro Pass to bulk import 10–50 strategies from Markdown, CSV, or text files directly into your cloud Strategy Vault."
-                    ctaLabel="Unlock Bulk Import (PRO)"
-                    onUnlock={() => {
-                      setIsOpen(false);
-                      onRequirePro("Unlock Cloud AI ArthaChat");
-                    }}
-                  />
-                </div>
-              ) : (
               <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 dark:border-[#1E2430] dark:bg-[#10141D] dark:text-slate-300">
                   Paste 10–50 strategies separated by{" "}
@@ -1596,7 +1544,6 @@ export function ArthaChat({
                   </span>
                 </button>
               </div>
-              )
             )}
 
             {/* TAB 4: DISCIPLINE RULES */}

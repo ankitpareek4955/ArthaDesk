@@ -240,21 +240,26 @@ export function BrokerMatrix({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (lockedSecondary && onRequirePro) {
-                          onRequirePro("Unlock Multi-Broker Desk");
+                        if (!isProActive && onRequirePro) {
+                          onRequirePro(
+                            lockedSecondary
+                              ? "Unlock Multi-Broker Desk"
+                              : "Unlock Broker Sync & Auto-Import",
+                          );
                           return;
                         }
                         onSyncBroker(s.broker.broker_name);
                       }}
                       title={
-                        lockedSecondary
-                          ? "Multi-broker sync requires ArthaDesk Pro"
-                          : `Sync ${s.broker.broker_name} (Free Report, Screenshot OCR, or 10s Snapshot)`
+                        !isProActive
+                          ? "Broker Sync & Auto-Import requires ArthaDesk Pro"
+                          : `Sync ${s.broker.broker_name} (Report, Screenshot OCR, or 10s Snapshot)`
                       }
                       className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
                     >
                       <Zap className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                      <span>{lockedSecondary ? "Unlock" : "Sync"}</span>
+                      <span>{!isProActive ? "Sync" : "Sync"}</span>
+                      {!isProActive && <ProLockBadge compact />}
                     </button>
                   )}
                   <span

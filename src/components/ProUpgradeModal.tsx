@@ -45,20 +45,24 @@ const FEATURE_DESCRIPTIONS: Record<string, string> = {
     "Access your entire historical trade ledger beyond 30 days / 50 entries, older Monthly/Weekly boards, and Deep Discipline Analytics.",
   "Unlock OCR Screenshot Sync":
     "Extract trades automatically from dark & light broker screenshots across Groww, Zerodha, Upstox, and Angel One.",
+  "Unlock Broker Sync & Auto-Import":
+    "Sync Groww, Zerodha, Upstox & Angel One statements (.xlsx/.csv), Screenshot OCR, and 10-Second Snapshots with automatic deduplication.",
   "Unlock Voice-to-Log Trade":
     "Log Indian F&O contracts, lot sizes, entry/exit averages, and strategies hands-free using en-IN voice recognition.",
+  "Unlock ArthaChat AI Coach":
+    "Unlock the full ArthaChat F&O Trading Coach — live Quant rule audits, Cloud AI (Gemini/Groq), Strategy Vault (bot_strategies), and Bulk Playbook Import.",
   "Unlock Cloud AI ArthaChat":
-    "Remove the 3/day Quant preview cap and unlock Cloud AI trade audits, Strategy Vault (bot_strategies), and Bulk Import.",
+    "Unlock ArthaChat Cloud AI reasoning (Gemini/Groq), live rule audits, Strategy Vault (bot_strategies), and Bulk Import.",
   "Unlock Broker Fee Profiles":
     "Customize statutory brokerage, STT, exchange transaction, SEBI, stamp duty, and GST rates per broker.",
 };
 
 const PRO_HIGHLIGHTS = [
-  "Multi-broker accounts (Groww, Upstox, Angel One, Zerodha) & custom fee profiles",
+  "Groww, Upstox, Angel One & Zerodha Broker Sync (CSV/Excel, OCR & 10s Snapshot)",
+  "Full ArthaChat AI Coach, Strategy Vault & Bulk Playbook Import",
+  "Multi-broker desk, Voice-to-Log & custom Broker Fee Profiles",
   "Full trade history + Deep Strategy, Mistake Cost & Expiry Analytics",
-  "Screenshot OCR Sync (Tesseract) & en-IN Voice-to-Log entry",
-  "Unlimited Cloud AI ArthaChat, Strategy Vault & CA ITR-3 Tax exports",
-  "Zero-PII Polygon Amoy Merkle integrity proofs & verification links",
+  "Zero-PII Polygon Amoy Merkle proofs & CA ITR-3 Tax exports",
 ];
 
 export function ProUpgradeModal({

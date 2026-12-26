@@ -13,6 +13,7 @@ import {
   Home,
   LayoutGrid,
   ListOrdered,
+  Lock,
   LogIn,
   LogOut,
   Moon,
@@ -427,12 +428,31 @@ export function HeaderBar({
 
               <button
                 type="button"
-                onClick={onOpenSyncGroww}
-                aria-label="Sync Brokers (Free)"
-                title="Sync Brokers (CSV/Excel, OCR Screenshot, or Snapshot)"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#111827] transition hover:border-[#00B386]/50 hover:text-[#00B386] active:scale-[0.98] dark:border-white/[0.08] dark:bg-[#0D1117] dark:text-slate-200 dark:hover:border-[#00B386]/50 dark:hover:text-[#00B386]"
+                onClick={() => {
+                  if (!isProActive && onOpenBilling) {
+                    onOpenBilling("Unlock Broker Sync & Auto-Import");
+                    return;
+                  }
+                  onOpenSyncGroww();
+                }}
+                aria-label={
+                  isProActive
+                    ? "Sync Brokers"
+                    : "Unlock Broker Sync (PRO)"
+                }
+                title={
+                  isProActive
+                    ? "Sync Brokers (CSV/Excel, OCR Screenshot, or Snapshot)"
+                    : "Broker Sync (Groww, Zerodha, Upstox, Angel One) requires ArthaDesk Pro"
+                }
+                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E5E7EB] bg-white text-[#111827] transition hover:border-[#00B386]/50 hover:text-[#00B386] active:scale-[0.98] dark:border-white/[0.08] dark:bg-[#0D1117] dark:text-slate-200 dark:hover:border-[#00B386]/50 dark:hover:text-[#00B386]"
               >
                 <Zap className="h-4 w-4 text-[#00B386]" />
+                {!isProActive && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-amber-500 text-white dark:border-[#151B23]">
+                    <Lock className="h-2.5 w-2.5" />
+                  </span>
+                )}
               </button>
 
               <button
@@ -523,12 +543,19 @@ export function HeaderBar({
                         role="menuitem"
                         onClick={() => {
                           setAccountOpen(false);
+                          if (!isProActive && onOpenBilling) {
+                            onOpenBilling("Unlock Broker Sync & Auto-Import");
+                            return;
+                          }
                           onOpenSyncGroww();
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
                       >
-                        <Zap className="h-3.5 w-3.5 text-[#00B386]" />
-                        <span>Sync Brokers (CSV / OCR / Snapshot)</span>
+                        <span className="flex items-center gap-2.5">
+                          <Zap className="h-3.5 w-3.5 text-[#00B386]" />
+                          <span>Sync Brokers (CSV / OCR / Snapshot)</span>
+                        </span>
+                        {!isProActive && <ProLockBadge compact />}
                       </button>
 
                       <button
@@ -1402,12 +1429,19 @@ export function HeaderBar({
                 type="button"
                 onClick={() => {
                   setMobileSheetOpen(false);
+                  if (!isProActive && onOpenBilling) {
+                    onOpenBilling("Unlock Broker Sync & Auto-Import");
+                    return;
+                  }
                   onOpenSyncGroww();
                 }}
-                className="flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F7F9FB] px-3 text-xs font-semibold text-[#111827] dark:border-white/[0.08] dark:bg-[#0D1117] dark:text-slate-100"
+                className="flex h-10 items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F7F9FB] px-3 text-xs font-semibold text-[#111827] dark:border-white/[0.08] dark:bg-[#0D1117] dark:text-slate-100"
               >
-                <Zap className="h-3.5 w-3.5 shrink-0 text-[#00B386]" />
-                <span className="truncate">Sync Brokers</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <Zap className="h-3.5 w-3.5 shrink-0 text-[#00B386]" />
+                  <span className="truncate">Sync Brokers</span>
+                </span>
+                {!isProActive && <ProLockBadge compact />}
               </button>
 
               <button

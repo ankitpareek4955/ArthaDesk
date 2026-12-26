@@ -32,6 +32,7 @@ import { BROKER_THEMES, formatINR } from "../utils/formatters";
 import { AnalyticsCharts } from "./AnalyticsCharts";
 import { KpiSummaryStrip } from "./KpiSummaryStrip";
 import { LedgerTable } from "./LedgerTable";
+import { ProLockBadge } from "./ProLockBadge";
 import { ProofVerifyBadge } from "./ProofVerifyBadge";
 import { TradingCalendar } from "./TradingCalendar";
 
@@ -243,11 +244,18 @@ export function BrokerWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onSyncBroker(brokerName)}
+              onClick={() => {
+                if (!isProActive && onRequirePro) {
+                  onRequirePro("Unlock Broker Sync & Auto-Import");
+                  return;
+                }
+                onSyncBroker(brokerName);
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Sync {brokerName}</span>
+              {!isProActive && <ProLockBadge compact />}
             </button>
 
             <button
