@@ -7,6 +7,7 @@ import {
 } from "../types/trading";
 import { formatINR } from "../utils/formatters";
 import { estimateGrowwCharges, getDefaultFeeProfile } from "../utils/growwCharges";
+import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
 
 interface FeeProfileModalProps {
   isOpen: boolean;
@@ -14,6 +15,11 @@ interface FeeProfileModalProps {
   profiles: Record<BrokerName, BrokerFeeProfile>;
   onSaveProfile: (profile: BrokerFeeProfile) => Promise<void>;
   initialBroker?: BrokerName;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
 }
 
 export function FeeProfileModal({
@@ -22,6 +28,8 @@ export function FeeProfileModal({
   profiles,
   onSaveProfile,
   initialBroker = "Groww",
+  isProActive = true,
+  onRequirePro,
 }: FeeProfileModalProps) {
   const [selectedBroker, setSelectedBroker] = useState<BrokerName>(initialBroker);
   const [draft, setDraft] = useState<BrokerFeeProfile>(() => profiles[initialBroker]);
@@ -49,6 +57,11 @@ export function FeeProfileModal({
   };
 
   const handleSave = async () => {
+    if (!isProActive && onRequirePro) {
+      onClose();
+      onRequirePro("Unlock Broker Fee Profiles");
+      return;
+    }
     setSaving(true);
     setSavedMsg("");
     try {
@@ -101,6 +114,17 @@ export function FeeProfileModal({
         </div>
 
         <div className="space-y-4 overflow-y-auto p-5">
+          {!isProActive && onRequirePro && (
+            <ProGateBanner
+              title="Custom Broker Fee Profiles Require Pro"
+              description="Preview standard statutory rates below, or unlock ArthaDesk Pro to save custom brokerage & tax profiles across all 4 brokers."
+              onUnlock={() => {
+                onClose();
+                onRequirePro("Unlock Broker Fee Profiles");
+              }}
+            />
+          )}
+
           {/* Broker Tabs */}
           <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#E5E7EB] bg-[#F7F9FB] p-1 dark:border-white/[0.08] dark:bg-[#0D1117]">
             {BROKER_ORDER.map((b) => (
@@ -309,8 +333,17 @@ export function FeeProfileModal({
             onClick={handleSave}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#00B386] px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-[#009e77] disabled:opacity-50"
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>{saving ? "Saving..." : "Save Profile"}</span>
+            {!isProActive ? (
+              <>
+                <ProLockBadge compact label="PRO" />
+                <span>Unlock &amp; Save Profile</span>
+              </>
+            ) : (
+              <>
+                <Save className="h-3.5 w-3.5" />
+                <span>{saving ? "Saving..." : "Save Profile"}</span>
+              </>
+            )}
           </button>
         </div>
       </div>

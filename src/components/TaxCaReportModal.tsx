@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, FileText, Printer, Scale, X } from "lucide-react";
+import { Download, FileText, Lock, Printer, Scale, X } from "lucide-react";
 import {
   BROKER_ORDER,
   type BrokerFilter,
@@ -8,6 +8,7 @@ import {
 } from "../types/trading";
 import { formatDateIN, formatINR, getTodayIST } from "../utils/formatters";
 import { downloadTextFile } from "../utils/importParsers";
+import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
 
 interface TaxCaReportModalProps {
   isOpen: boolean;
@@ -15,6 +16,11 @@ interface TaxCaReportModalProps {
   enrichedEntries: EnrichedLedgerEntry[];
   availableBrokers?: BrokerName[];
   userEmail?: string | null;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
 }
 
 interface FiscalYearRange {
@@ -67,6 +73,8 @@ export function TaxCaReportModal({
   enrichedEntries,
   availableBrokers,
   userEmail,
+  isProActive = true,
+  onRequirePro,
 }: TaxCaReportModalProps) {
   const dropdownBrokers = availableBrokers ?? BROKER_ORDER;
   const fiscalYears = useMemo(
@@ -418,12 +426,27 @@ export function TaxCaReportModal({
           </div>
 
           {/* CA Summary Strip */}
+          {!isProActive && onRequirePro && (
+            <ProGateBanner
+              title="CA ITR-3 Report Preview (Free Tier)"
+              description="Upgrade to ArthaDesk Pro to unlock full F&O turnover, brokerage/statutory tax splits, CSV exports, and CA-ready PDF reports."
+              onUnlock={() => {
+                onClose();
+                onRequirePro("Unlock CA Tax Report");
+              }}
+            />
+          )}
+
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 dark:border-indigo-500/30 dark:bg-indigo-500/10">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                 F&amp;O Turnover (Σ|P&amp;L|)
               </p>
-              <p className="font-num mt-1 text-sm font-bold text-slate-900 dark:text-white">
+              <p
+                className={`font-num mt-1 text-sm font-bold text-slate-900 dark:text-white ${
+                  !isProActive ? "select-none blur-[5px]" : ""
+                }`}
+              >
                 {formatINR(reportData.fnoTurnover)}
               </p>
               <p className="font-num mt-0.5 text-[10px] text-slate-500">
@@ -440,7 +463,7 @@ export function TaxCaReportModal({
                   reportData.totalGrossPnl >= 0
                     ? "text-emerald-600 dark:text-[#00D09C]"
                     : "text-red-600 dark:text-red-400"
-                }`}
+                } ${!isProActive ? "select-none blur-[5px]" : ""}`}
               >
                 {formatINR(reportData.totalGrossPnl, { showSign: true })}
               </p>
@@ -450,7 +473,11 @@ export function TaxCaReportModal({
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 Total Brokerage
               </p>
-              <p className="font-num mt-1 text-sm font-bold text-amber-700 dark:text-amber-300">
+              <p
+                className={`font-num mt-1 text-sm font-bold text-amber-700 dark:text-amber-300 ${
+                  !isProActive ? "select-none blur-[5px]" : ""
+                }`}
+              >
                 -{formatINR(reportData.totalBrokerage)}
               </p>
             </div>
@@ -459,7 +486,11 @@ export function TaxCaReportModal({
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 Total Govt Taxes
               </p>
-              <p className="font-num mt-1 text-sm font-bold text-amber-700 dark:text-amber-300">
+              <p
+                className={`font-num mt-1 text-sm font-bold text-amber-700 dark:text-amber-300 ${
+                  !isProActive ? "select-none blur-[5px]" : ""
+                }`}
+              >
                 -{formatINR(reportData.totalGovtTaxes)}
               </p>
             </div>
@@ -481,8 +512,32 @@ export function TaxCaReportModal({
           </div>
 
           {/* Trade Preview */}
-          <div className="max-h-60 overflow-auto rounded-xl border border-slate-200 dark:border-[#1C212C]">
-            <table className="w-full min-w-[700px] text-left text-xs">
+          <div className="relative max-h-60 overflow-auto rounded-xl border border-slate-200 dark:border-[#1C212C]">
+            {!isProActive && (
+              <div className="sticky inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-white/80 px-4 py-10 text-center backdrop-blur-[3px] dark:bg-[#090B0F]/80">
+                <Lock className="h-5 w-5 text-amber-500" />
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Trade-by-trade ITR-3 schedule is locked on Free Tier
+                </p>
+                {onRequirePro && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onRequirePro("Unlock CA Tax Report");
+                    }}
+                    className="rounded-lg bg-[#00B386] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#009e77]"
+                  >
+                    Unlock Pro Pass
+                  </button>
+                )}
+              </div>
+            )}
+            <table
+              className={`w-full min-w-[700px] text-left text-xs ${
+                !isProActive ? "hidden" : ""
+              }`}
+            >
               <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-[#10131A]">
                 <tr>
                   <th className="px-3 py-2">Date</th>
@@ -551,22 +606,38 @@ export function TaxCaReportModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadCaCSV}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/15 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download CA CSV
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintPdfReport}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                Print / Save PDF Report
-              </button>
+              {!isProActive && onRequirePro ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRequirePro("Unlock CA Tax Report");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#00B386] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#009e77]"
+                >
+                  <ProLockBadge compact label="PRO" />
+                  <span>Unlock CSV &amp; PDF Export</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCaCSV}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-[#00D09C]/35 dark:bg-[#00D09C]/15 dark:text-[#00D09C] dark:hover:bg-[#00D09C]/20"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download CA CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintPdfReport}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Print / Save PDF Report
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

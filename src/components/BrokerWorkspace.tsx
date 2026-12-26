@@ -73,6 +73,11 @@ interface BrokerWorkspaceProps {
   onDeleteEntry: (id: string) => void;
   onOpenTaxReport: () => void;
   onSharePnlCard: () => void;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
 }
 
 const INNER_TABS: {
@@ -122,6 +127,8 @@ export function BrokerWorkspace({
   onDeleteEntry,
   onOpenTaxReport,
   onSharePnlCard,
+  isProActive = true,
+  onRequirePro,
 }: BrokerWorkspaceProps) {
   const [innerTab, setInnerTab] = useState<BrokerInnerTab>("OVERVIEW");
   const [editingMargin, setEditingMargin] = useState(false);
@@ -497,6 +504,8 @@ export function BrokerWorkspace({
                 expiryComparison={expiryComparison}
                 brokerStats={[brokerStat]}
                 activeFilter={brokerName}
+                isProActive={isProActive}
+                onRequirePro={onRequirePro}
               />
               <ProofVerifyBadge
                 entries={entries}
@@ -506,6 +515,8 @@ export function BrokerWorkspace({
                 isRealDeskActive={isRealDeskActive}
                 supabase={supabase}
                 userId={userId}
+                isProActive={isProActive}
+                onRequirePro={onRequirePro}
               />
             </div>
           )}
@@ -528,6 +539,8 @@ export function BrokerWorkspace({
               onEditEntry={onEditEntry}
               onDeleteEntry={onDeleteEntry}
               onOpenTaxReport={onOpenTaxReport}
+              isProActive={isProActive}
+              onRequirePro={onRequirePro}
             />
           )}
         </>

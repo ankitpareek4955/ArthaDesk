@@ -14,16 +14,34 @@ export function cleanEnvValue(raw?: string): string {
 }
 
 export function getServerSupabaseUrl(): string {
-  return cleanEnvValue(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
+  const candidates = [process.env.SUPABASE_URL, process.env.VITE_SUPABASE_URL];
+  for (const cand of candidates) {
+    const cleaned = cleanEnvValue(cand);
+    if (!cleaned) continue;
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.origin;
+      }
+    } catch {
+      // Try next candidate if malformed
+    }
+  }
+  return "";
 }
 
 export function getServerAdminSupabase(): SupabaseClient | null {
   const url = getServerSupabaseUrl();
   const serviceKey = cleanEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!url || !serviceKey) return null;
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  try {
+    return createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  } catch (err) {
+    console.error("Failed to initialize Supabase admin client:", err);
+    return null;
+  }
 }
 
 export interface VerifiedJwtUser {
@@ -246,4 +264,64 @@ export function sanitizeTextInput(raw: unknown, maxLength: number): string {
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .trim()
     .slice(0, maxLength);
+}
+
+/**
+ * Checks `public.user_entitlements` using the server-side `service_role` client
+ * to determine if `pro_until > now()` for the authenticated user.
+ */
+export async function requireProEntitlement(
+  userId: string,
+  featureLabel = "this feature",
+): Promise<
+  | { ok: true; proUntil: string }
+  | { ok: false; status: number; error: string }
+> {
+  const admin = getServerAdminSupabase();
+  if (!admin) {
+    return {
+      ok: false,
+      status: 503,
+      error: "Server entitlement check is not configured yet.",
+    };
+  }
+
+  try {
+    const { data, error } = await admin
+      .from("user_entitlements")
+      .select("pro_until")
+      .eq("user_id", userId)
+      .maybeSingle<{ pro_until: string }>();
+
+    if (error) {
+      console.error("user_entitlements lookup error:", error);
+      return {
+        ok: false,
+        status: 500,
+        error: "Unable to verify Pro Pass entitlement on server.",
+      };
+    }
+
+    const proUntil = data?.pro_until ?? null;
+    const active = Boolean(
+      proUntil && new Date(proUntil).getTime() > Date.now(),
+    );
+
+    if (!active) {
+      return {
+        ok: false,
+        status: 403,
+        error: `ArthaDesk Pro Pass required for ${featureLabel}. Upgrade on Profile → Pro Pass to unlock.`,
+      };
+    }
+
+    return { ok: true, proUntil: String(proUntil) };
+  } catch (err) {
+    console.error("requireProEntitlement exception:", err);
+    return {
+      ok: false,
+      status: 500,
+      error: "Unexpected error verifying Pro Pass entitlement.",
+    };
+  }
 }

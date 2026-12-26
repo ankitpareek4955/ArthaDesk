@@ -6,6 +6,7 @@ import {
   checkEndpointRateLimit,
   cleanEnvValue,
   readBoundedJson,
+  requireProEntitlement,
   sanitizeTextInput,
   validateSupabaseBearerJwt,
 } from "./_security.js";
@@ -593,6 +594,21 @@ export async function POST(request: Request) {
   const auth = await validateSupabaseBearerJwt(request);
   if (!auth.ok) {
     return jsonChatCors(request, { error: auth.error }, auth.status);
+  }
+
+  const proCheck = await requireProEntitlement(
+    auth.user.id,
+    "Cloud AI ArthaChat",
+  );
+  if (!proCheck.ok) {
+    return jsonChatCors(
+      request,
+      {
+        error: proCheck.error,
+        code: proCheck.status === 403 ? "PRO_REQUIRED" : undefined,
+      },
+      proCheck.status,
+    );
   }
 
   const rate = await checkEndpointRateLimit({

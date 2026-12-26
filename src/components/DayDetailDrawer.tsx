@@ -36,6 +36,7 @@ import {
 } from "../utils/nseHolidays";
 import { parseVoiceTradeTranscript } from "../utils/voiceTradeParser";
 import { BrokerBadge } from "./BrokerBadge";
+import { ProLockBadge } from "./ProLockBadge";
 
 export type DrawerTab = "TRADE" | "CAPITAL" | "HOLIDAY";
 
@@ -50,6 +51,11 @@ interface DayDetailDrawerProps {
   daySummary?: DailyCellSummary;
   vaultStrategies?: string[];
   feeProfiles?: Record<BrokerName, BrokerFeeProfile>;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
   onClose: () => void;
   onDateChange: (nextDate: string) => void;
   onSaveEntry: (input: NewEntryInput, editId?: string) => Promise<void>;
@@ -71,6 +77,8 @@ export function DayDetailDrawer({
   daySummary,
   vaultStrategies = [],
   feeProfiles,
+  isProActive = true,
+  onRequirePro,
   onClose,
   onDateChange,
   onSaveEntry,
@@ -614,14 +622,30 @@ export function DayDetailDrawer({
               <div className="rounded-xl border border-emerald-200/80 bg-white p-3 dark:border-[#00D09C]/25 dark:bg-[#0B0E14]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                      Voice-to-Log Trade (Free · en-IN)
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        Voice-to-Log Trade (en-IN)
+                      </p>
+                      {!isProActive && <ProLockBadge compact />}
+                    </div>
                     <p className="text-[10px] text-slate-500">
                       Try: &quot;NIFTY 26000 Call 1 lot buy 81.10 sell 85.70 ORB strategy Groww&quot;
                     </p>
                   </div>
 
+                  {!isProActive && onRequirePro ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onRequirePro("Unlock Voice-to-Log Trade");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      <span>Unlock Voice (PRO)</span>
+                    </button>
+                  ) : (
                   <button
                     type="button"
                     disabled={!speechSupported}
@@ -653,6 +677,7 @@ export function DayDetailDrawer({
                       </>
                     )}
                   </button>
+                  )}
                 </div>
 
                 {(voiceTranscript || voiceHint) && (
@@ -676,21 +701,37 @@ export function DayDetailDrawer({
                   Broker
                 </label>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {brokers.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setBrokerId(b.id)}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-                        brokerId === b.id
-                          ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648]"
-                      }`}
-                    >
-                      {b.broker_name}
-                      {b.is_primary ? " (Primary)" : ""}
-                    </button>
-                  ))}
+                  {brokers.map((b) => {
+                    const isPrimary = b.is_primary || b.id === primaryBrokerId;
+                    const isLocked = !isProActive && !isPrimary && !editingEntry;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          if (isLocked && onRequirePro) {
+                            onClose();
+                            onRequirePro("Unlock Multi-Broker Desk");
+                            return;
+                          }
+                          setBrokerId(b.id);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                          brokerId === b.id
+                            ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-[#00D09C]/60 dark:bg-[#00D09C]/15 dark:text-[#00D09C]"
+                            : isLocked
+                            ? "border-slate-200 bg-slate-50 text-slate-400 hover:border-amber-400/50 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-500"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-[#202634] dark:bg-[#0B0E14] dark:text-slate-400 dark:hover:border-[#2E3648]"
+                        }`}
+                      >
+                        <span>
+                          {b.broker_name}
+                          {b.is_primary ? " (Primary)" : ""}
+                        </span>
+                        {isLocked && <ProLockBadge compact />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -2,12 +2,13 @@
 // Anchors zero-PII SHA-256 Merkle roots of canonicalized trade batches onto Polygon
 // and verifies anchored proofs publicly without exposing user PII.
 
-import { createClient } from "@supabase/supabase-js";
 import { ethers } from "ethers";
 import {
   checkEndpointRateLimit,
   extractCallerIp,
+  getServerAdminSupabase,
   readBoundedJson,
+  requireProEntitlement,
   sanitizeTextInput,
   validateSupabaseBearerJwt,
 } from "./_security.js";
@@ -234,20 +235,6 @@ function generateSaltHex(): string {
   return bytesToHex(arr);
 }
 
-function getAdminSupabase() {
-  const url = cleanEnv(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
-  const serviceRoleKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
-  if (!url || !serviceRoleKey) {
-    return null;
-  }
-  return createClient(url, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
-}
-
 export async function OPTIONS(request: Request) {
   return new Response(null, {
     status: 204,
@@ -256,63 +243,71 @@ export async function OPTIONS(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const proofId = (url.searchParams.get("id") || "").trim();
-
-  const chainId = Number(cleanEnv(process.env.POLYGON_CHAIN_ID) || "80002") || 80002;
-  const rpcUrl = resolveRpcUrl(chainId);
-  const contractAddress = cleanEnv(process.env.PROOF_CONTRACT_ADDRESS);
-  const relayerKey = cleanEnv(process.env.RELAYER_PRIVATE_KEY);
-  const adminSupabase = getAdminSupabase();
-
-  if (!proofId) {
-    return jsonWithCors(request, {
-      ok: true,
-      service: "arthadesk-proof-api",
-      chainId,
-      configured: {
-        supabaseAdmin: Boolean(adminSupabase),
-        rpcUrl: Boolean(rpcUrl),
-        contractAddress: Boolean(contractAddress),
-        relayerConfigured: Boolean(relayerKey),
-      },
-    });
-  }
-
-  if (!UUID_REGEX.test(proofId)) {
-    return jsonWithCors(request, { error: "Invalid proof ID format." }, 400);
-  }
-
-  const verifyRate = await checkEndpointRateLimit({
-    bucketKey: `proof_verify:${extractCallerIp(request)}`,
-    maxRequests: 60,
-    windowSeconds: 60,
-  });
-  if (!verifyRate.allowed) {
-    return Response.json(
-      {
-        error: `Rate limit exceeded. Retry in ${verifyRate.retryAfterSeconds}s.`,
-        retryAfterSeconds: verifyRate.retryAfterSeconds,
-      },
-      {
-        status: 429,
-        headers: {
-          ...corsHeaders(request),
-          "Retry-After": String(verifyRate.retryAfterSeconds),
-        },
-      },
-    );
-  }
-
-  if (!adminSupabase) {
-    return jsonWithCors(
-      request,
-      { error: "Supabase service role credentials are not configured on the server." },
-      500,
-    );
-  }
-
+  let stage = "init";
   try {
+    const url = new URL(request.url);
+    const proofId = (url.searchParams.get("id") || "").trim();
+
+    const chainId = Number(cleanEnv(process.env.POLYGON_CHAIN_ID) || "80002") || 80002;
+    const rpcUrl = resolveRpcUrl(chainId);
+    const contractAddress = cleanEnv(process.env.PROOF_CONTRACT_ADDRESS);
+    const relayerKey = cleanEnv(process.env.RELAYER_PRIVATE_KEY);
+    stage = "supabase_admin_init";
+    const adminSupabase = getServerAdminSupabase();
+
+    if (!proofId) {
+      return jsonWithCors(request, {
+        ok: true,
+        service: "arthadesk-proof-api",
+        chainId,
+        configured: {
+          supabaseAdmin: Boolean(adminSupabase),
+          rpcUrl: Boolean(rpcUrl),
+          contractAddress: Boolean(contractAddress),
+          relayerConfigured: Boolean(relayerKey),
+        },
+      });
+    }
+
+    if (!UUID_REGEX.test(proofId)) {
+      return jsonWithCors(request, { error: "Invalid proof ID format.", stage }, 400);
+    }
+
+    stage = "rate_limit";
+    const verifyRate = await checkEndpointRateLimit({
+      bucketKey: `proof_verify:${extractCallerIp(request)}`,
+      maxRequests: 60,
+      windowSeconds: 60,
+    });
+    if (!verifyRate.allowed) {
+      return Response.json(
+        {
+          error: `Rate limit exceeded. Retry in ${verifyRate.retryAfterSeconds}s.`,
+          retryAfterSeconds: verifyRate.retryAfterSeconds,
+          stage,
+        },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders(request),
+            "Retry-After": String(verifyRate.retryAfterSeconds),
+          },
+        },
+      );
+    }
+
+    if (!adminSupabase) {
+      return jsonWithCors(
+        request,
+        {
+          error: "Supabase service role credentials are not configured on the server.",
+          stage,
+        },
+        503,
+      );
+    }
+
+    stage = "fetch_proof_row";
     const { data: proofRow, error: proofErr } = await adminSupabase
       .from("trade_proofs")
       .select(
@@ -422,79 +417,108 @@ export async function GET(request: Request) {
         "Zero-PII cryptographic audit proof of recorded journal entries; verifies immutability since anchor timestamp without exposing personal or broker details.",
     });
   } catch (err) {
-    console.error("GET /api/proof error:", err);
+    console.error(`GET /api/proof error [${stage}]:`, err);
     return jsonWithCors(
       request,
-      { error: err instanceof Error ? err.message : "Failed to verify proof." },
+      {
+        error: err instanceof Error ? err.message : "Failed to verify proof.",
+        stage,
+      },
       500,
     );
   }
 }
 
 export async function POST(request: Request) {
-  const adminSupabase = getAdminSupabase();
-  if (!adminSupabase) {
-    return jsonWithCors(
-      request,
-      {
-        error:
-          "Server missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.",
-      },
-      500,
-    );
-  }
-
-  const chainId = Number(cleanEnv(process.env.POLYGON_CHAIN_ID) || "80002") || 80002;
-  const rpcUrl = resolveRpcUrl(chainId);
-  const contractAddress = cleanEnv(process.env.PROOF_CONTRACT_ADDRESS);
-  const relayerKey = cleanEnv(process.env.RELAYER_PRIVATE_KEY);
-
-  if (!contractAddress || !ethers.isAddress(contractAddress) || !relayerKey) {
-    return jsonWithCors(
-      request,
-      {
-        error:
-          "Blockchain anchoring is not configured yet (PROOF_CONTRACT_ADDRESS / RELAYER_PRIVATE_KEY missing on server).",
-      },
-      503,
-    );
-  }
-
-  const auth = await validateSupabaseBearerJwt(request);
-  if (!auth.ok) {
-    return jsonWithCors(request, { error: auth.error }, auth.status);
-  }
-
-  const anchorRate = await checkEndpointRateLimit({
-    bucketKey: `proof_anchor:${auth.user.id}`,
-    maxRequests: 10,
-    windowSeconds: 60,
-  });
-  if (!anchorRate.allowed) {
-    return Response.json(
-      {
-        error: `Rate limit exceeded. Wait ${anchorRate.retryAfterSeconds}s before anchoring another batch.`,
-        retryAfterSeconds: anchorRate.retryAfterSeconds,
-      },
-      {
-        status: 429,
-        headers: {
-          ...corsHeaders(request),
-          "Retry-After": String(anchorRate.retryAfterSeconds),
-        },
-      },
-    );
-  }
-
-  const parsedBody = await readBoundedJson<ProofAnchorRequestBody>(
-    request,
-    512 * 1024,
-  );
-  if (!parsedBody.ok) {
-    return jsonWithCors(request, { error: parsedBody.error }, parsedBody.status);
-  }
-
+  let stage = "auth";
   try {
+    const auth = await validateSupabaseBearerJwt(request);
+    if (!auth.ok) {
+      return jsonWithCors(request, { error: auth.error, stage }, auth.status);
+    }
+
+    stage = "pro_entitlement";
+    const proCheck = await requireProEntitlement(
+      auth.user.id,
+      "Polygon Merkle integrity proof anchoring",
+    );
+    if (!proCheck.ok) {
+      return jsonWithCors(
+        request,
+        {
+          error: proCheck.error,
+          code: proCheck.status === 403 ? "PRO_REQUIRED" : undefined,
+          stage,
+        },
+        proCheck.status,
+      );
+    }
+
+    stage = "supabase_admin_init";
+    const adminSupabase = getServerAdminSupabase();
+    if (!adminSupabase) {
+      return jsonWithCors(
+        request,
+        {
+          error:
+            "Server missing valid SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.",
+          stage,
+        },
+        503,
+      );
+    }
+
+    stage = "config_check";
+    const chainId = Number(cleanEnv(process.env.POLYGON_CHAIN_ID) || "80002") || 80002;
+    const rpcUrl = resolveRpcUrl(chainId);
+    const contractAddress = cleanEnv(process.env.PROOF_CONTRACT_ADDRESS);
+    const relayerKey = cleanEnv(process.env.RELAYER_PRIVATE_KEY);
+
+    if (!contractAddress || !ethers.isAddress(contractAddress) || !relayerKey) {
+      return jsonWithCors(
+        request,
+        {
+          error:
+            "Blockchain anchoring is not configured yet (PROOF_CONTRACT_ADDRESS / RELAYER_PRIVATE_KEY missing on server).",
+          stage,
+        },
+        503,
+      );
+    }
+
+    stage = "rate_limit";
+    const anchorRate = await checkEndpointRateLimit({
+      bucketKey: `proof_anchor:${auth.user.id}`,
+      maxRequests: 10,
+      windowSeconds: 60,
+    });
+    if (!anchorRate.allowed) {
+      return Response.json(
+        {
+          error: `Rate limit exceeded. Wait ${anchorRate.retryAfterSeconds}s before anchoring another batch.`,
+          retryAfterSeconds: anchorRate.retryAfterSeconds,
+          stage,
+        },
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders(request),
+            "Retry-After": String(anchorRate.retryAfterSeconds),
+          },
+        },
+      );
+    }
+
+    stage = "read_body";
+    const parsedBody = await readBoundedJson<ProofAnchorRequestBody>(
+      request,
+      512 * 1024,
+    );
+    if (!parsedBody.ok) {
+      return jsonWithCors(request, { error: parsedBody.error, stage }, parsedBody.status);
+    }
+
+    stage = "anchor_and_persist";
     const body = parsedBody.data;
     const periodLabel =
       sanitizeTextInput(body.periodLabel, 64) || "Recent Trades";
@@ -601,7 +625,7 @@ export async function POST(request: Request) {
       verifyPath: `?verify=${proofId}`,
     });
   } catch (err) {
-    console.error("POST /api/proof error:", err);
+    console.error(`POST /api/proof error [${stage}]:`, err);
     return jsonWithCors(
       request,
       {
@@ -609,6 +633,7 @@ export async function POST(request: Request) {
           err instanceof Error
             ? err.message
             : "Failed to anchor trade proof on Polygon.",
+        stage,
       },
       500,
     );

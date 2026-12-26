@@ -38,6 +38,7 @@ import {
 } from "../types/trading";
 import { BROKER_THEMES, formatINR } from "../utils/formatters";
 import type { ProfileDashboardTab } from "./ProfileDashboardModal";
+import { ProLockBadge } from "./ProLockBadge";
 
 export type LayoutMode = "single" | "tabs";
 
@@ -89,7 +90,10 @@ interface HeaderBarProps {
   onOpenCommandPalette: () => void;
   onOpenProfileDashboard?: (tab: ProfileDashboardTab) => void;
   isProActive?: boolean;
-  onOpenBilling?: () => void;
+  onOpenBilling?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
   profileSummary?: {
     netPnl: number;
     tradeCount: number;
@@ -579,12 +583,19 @@ export function HeaderBar({
                           role="menuitem"
                           onClick={() => {
                             setAccountOpen(false);
-                            onOpenTaxReport();
+                            if (!isProActive && onOpenBilling) {
+                              onOpenBilling("Unlock CA Tax Report");
+                            } else {
+                              onOpenTaxReport();
+                            }
                           }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                          className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
                         >
-                          <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B7280] dark:text-[#8B949E]" />
-                          <span>Export CA Tax Report (ITR-3)</span>
+                          <span className="flex items-center gap-2.5">
+                            <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B7280] dark:text-[#8B949E]" />
+                            <span>Export CA Tax Report (ITR-3)</span>
+                          </span>
+                          {!isProActive && <ProLockBadge compact />}
                         </button>
                       )}
 
@@ -594,12 +605,19 @@ export function HeaderBar({
                           role="menuitem"
                           onClick={() => {
                             setAccountOpen(false);
-                            onOpenFeeProfiles();
+                            if (!isProActive && onOpenBilling) {
+                              onOpenBilling("Unlock Broker Fee Profiles");
+                            } else {
+                              onOpenFeeProfiles();
+                            }
                           }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                          className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#111827] transition hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
                         >
-                          <SlidersHorizontal className="h-3.5 w-3.5 text-[#00B386]" />
-                          <span>Broker Fee Profiles</span>
+                          <span className="flex items-center gap-2.5">
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-[#00B386]" />
+                            <span>Broker Fee Profiles</span>
+                          </span>
+                          {!isProActive && <ProLockBadge compact />}
                         </button>
                       )}
 
@@ -648,8 +666,8 @@ export function HeaderBar({
                           role="menuitem"
                           onClick={() => {
                             setAccountOpen(false);
-                            if (onOpenBilling) {
-                              onOpenBilling();
+                            if (!isProActive && onOpenBilling) {
+                              onOpenBilling("Upgrade to ArthaDesk Pro");
                             } else {
                               onOpenProfileDashboard("BILLING");
                             }
@@ -817,6 +835,7 @@ export function HeaderBar({
                           const isCurrent =
                             activeView === "BROKER" &&
                             selectedBroker === s.broker.broker_name;
+                          const isLocked = !isProActive && !s.broker.is_primary;
 
                           return (
                             <button
@@ -825,11 +844,17 @@ export function HeaderBar({
                               role="menuitem"
                               onClick={() => {
                                 setBrokerMenuOpen(false);
+                                if (isLocked && onOpenBilling) {
+                                  onOpenBilling("Unlock Multi-Broker Desk");
+                                  return;
+                                }
                                 onSelectBrokerWorkspace(s.broker.broker_name);
                               }}
                               className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${
                                 isCurrent
                                   ? "bg-[#00B386]/10 text-[#111827] dark:text-white"
+                                  : isLocked
+                                  ? "text-[#6B7280] hover:bg-amber-500/5 dark:text-slate-400"
                                   : "text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
                               }`}
                             >
@@ -842,11 +867,13 @@ export function HeaderBar({
                                     <span className="truncate text-xs font-semibold">
                                       {s.broker.broker_name}
                                     </span>
-                                    {s.broker.is_primary && (
+                                    {s.broker.is_primary ? (
                                       <span className="rounded bg-[#00B386]/10 px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wider text-[#00B386]">
                                         Primary
                                       </span>
-                                    )}
+                                    ) : isLocked ? (
+                                      <ProLockBadge compact />
+                                    ) : null}
                                   </div>
                                   <div className="font-num tabular-nums text-[11px] text-[#6B7280] dark:text-[#8B949E]">
                                     {s.tradeCount} trade
@@ -953,15 +980,24 @@ export function HeaderBar({
                   const broker = s.broker.broker_name;
                   const active = activeFilter === broker;
                   const theme = BROKER_THEMES[broker];
+                  const isLocked = !isProActive && !s.broker.is_primary;
                   return (
                     <button
                       key={s.broker.id}
                       type="button"
                       data-active={active ? "true" : "false"}
-                      onClick={() => onFilterChange(active ? "ALL" : broker)}
+                      onClick={() => {
+                        if (isLocked && onOpenBilling) {
+                          onOpenBilling("Unlock Multi-Broker Desk");
+                          return;
+                        }
+                        onFilterChange(active ? "ALL" : broker);
+                      }}
                       className={`snap-start inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap transition ${
                         active
                           ? "font-semibold text-[#00B386]"
+                          : isLocked
+                          ? "font-medium text-[#6B7280]/75 hover:text-[#111827] dark:text-[#8B949E]/75 dark:hover:text-slate-200"
                           : "font-medium text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-slate-100"
                       }`}
                     >
@@ -972,9 +1008,13 @@ export function HeaderBar({
                         {broker}
                         {s.tradeCount > 0 ? ` (${s.tradeCount})` : ""}
                       </span>
-                      <span className="font-num tabular-nums text-[#111827] dark:text-slate-200">
-                        {formatINR(s.currentBalance, { compact: true })}
-                      </span>
+                      {isLocked ? (
+                        <ProLockBadge compact />
+                      ) : (
+                        <span className="font-num tabular-nums text-[#111827] dark:text-slate-200">
+                          {formatINR(s.currentBalance, { compact: true })}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -1057,6 +1097,11 @@ export function HeaderBar({
                     {BROKER_ORDER.map((broker) => {
                       const checked = selectedBrokerSubset.includes(broker);
                       const theme = BROKER_THEMES[broker];
+                      const brokerStat = brokerStats.find(
+                        (s) => s.broker.broker_name === broker,
+                      );
+                      const isPrimary = brokerStat?.broker.is_primary ?? broker === "Groww";
+                      const isLocked = !isProActive && !isPrimary;
                       const disableUncheck =
                         checked && selectedBrokerSubset.length <= 1;
 
@@ -1064,10 +1109,17 @@ export function HeaderBar({
                         <button
                           key={broker}
                           type="button"
-                          disabled={disableUncheck}
-                          onClick={() => onToggleSubsetBroker(broker)}
+                          disabled={!isLocked && disableUncheck}
+                          onClick={() => {
+                            if (isLocked && onOpenBilling) {
+                              setSubsetMenuOpen(false);
+                              onOpenBilling("Unlock Multi-Broker Desk");
+                              return;
+                            }
+                            onToggleSubsetBroker(broker);
+                          }}
                           className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs font-medium transition ${
-                            checked
+                            checked && !isLocked
                               ? "bg-[#00B386]/10 text-[#111827] dark:text-white"
                               : "text-[#6B7280] hover:bg-[#F7F9FB] dark:text-[#8B949E] dark:hover:bg-white/[0.05]"
                           } disabled:cursor-not-allowed disabled:opacity-60`}
@@ -1078,15 +1130,19 @@ export function HeaderBar({
                             />
                             <span>{broker}</span>
                           </span>
-                          <span
-                            className={`flex h-4 w-4 items-center justify-center rounded border ${
-                              checked
-                                ? "border-[#00B386] bg-[#00B386] text-white"
-                                : "border-[#E5E7EB] dark:border-white/[0.2]"
-                            }`}
-                          >
-                            {checked && <Check className="h-3 w-3 stroke-[3]" />}
-                          </span>
+                          {isLocked ? (
+                            <ProLockBadge compact />
+                          ) : (
+                            <span
+                              className={`flex h-4 w-4 items-center justify-center rounded border ${
+                                checked
+                                  ? "border-[#00B386] bg-[#00B386] text-white"
+                                  : "border-[#E5E7EB] dark:border-white/[0.2]"
+                              }`}
+                            >
+                              {checked && <Check className="h-3 w-3 stroke-[3]" />}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -1447,12 +1503,19 @@ export function HeaderBar({
                   type="button"
                   onClick={() => {
                     setMobileSheetOpen(false);
-                    onOpenTaxReport();
+                    if (!isProActive && onOpenBilling) {
+                      onOpenBilling("Unlock CA Tax Report");
+                    } else {
+                      onOpenTaxReport();
+                    }
                   }}
-                  className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                  className="flex h-10 w-full items-center justify-between gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
                 >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B7280]" />
-                  <span>Export CA Tax Report</span>
+                  <span className="flex items-center gap-2.5">
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B7280]" />
+                    <span>Export CA Tax Report</span>
+                  </span>
+                  {!isProActive && <ProLockBadge compact />}
                 </button>
               )}
 
@@ -1461,12 +1524,19 @@ export function HeaderBar({
                   type="button"
                   onClick={() => {
                     setMobileSheetOpen(false);
-                    onOpenFeeProfiles();
+                    if (!isProActive && onOpenBilling) {
+                      onOpenBilling("Unlock Broker Fee Profiles");
+                    } else {
+                      onOpenFeeProfiles();
+                    }
                   }}
-                  className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
+                  className="flex h-10 w-full items-center justify-between gap-2.5 rounded-xl px-3 text-left text-xs font-medium text-[#111827] hover:bg-[#F7F9FB] dark:text-slate-200 dark:hover:bg-white/[0.05]"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#00B386]" />
-                  <span>Broker Fee Profiles</span>
+                  <span className="flex items-center gap-2.5">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[#00B386]" />
+                    <span>Broker Fee Profiles</span>
+                  </span>
+                  {!isProActive && <ProLockBadge compact />}
                 </button>
               )}
 
@@ -1476,8 +1546,8 @@ export function HeaderBar({
                     type="button"
                     onClick={() => {
                       setMobileSheetOpen(false);
-                      if (onOpenBilling) {
-                        onOpenBilling();
+                      if (!isProActive && onOpenBilling) {
+                        onOpenBilling("Upgrade to ArthaDesk Pro");
                       } else {
                         onOpenProfileDashboard("BILLING");
                       }

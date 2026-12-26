@@ -1349,6 +1349,7 @@ export async function runArthaChatTurn(params: {
   strategies: BotStrategy[];
   settings: ArthaChatSettings;
   accessToken?: string;
+  forceLocalQuantOnly?: boolean;
   onSaveStrategyCommand: (s: NewBotStrategyInput) => Promise<BotStrategy>;
   onAddRuleCommand: (ruleText: string) => void;
 }): Promise<{
@@ -1357,6 +1358,7 @@ export async function runArthaChatTurn(params: {
   detectedModel?: string;
   usedProvider?: "gemini" | "groq";
   requiresSignInForCloud?: boolean;
+  requiresPro?: boolean;
   rateLimitMessage?: string;
 }> {
   const {
@@ -1366,6 +1368,7 @@ export async function runArthaChatTurn(params: {
     strategies,
     settings,
     accessToken,
+    forceLocalQuantOnly = false,
     onSaveStrategyCommand,
     onAddRuleCommand,
   } = params;
@@ -1373,6 +1376,16 @@ export async function runArthaChatTurn(params: {
   // Conversational Training ("save strategy: ..." or "add rule: ...")
   const cmd = tryParseChatSaveCommand(userText);
   if (cmd) {
+    if (forceLocalQuantOnly) {
+      return {
+        engineUsed: "Quant Engine",
+        requiresPro: true,
+        reply:
+          settings.language === "Hinglish"
+            ? "🔒 Strategy Vault aur custom rules save karna **ArthaDesk Pro Pass** me unlocked hai. Upgrade karke aap unlimited setups & Cloud AI audit save kar sakte hain."
+            : "🔒 Saving strategies to Strategy Vault or custom rules is available on **ArthaDesk Pro Pass**. Upgrade to unlock unlimited vault setups & Cloud AI audits.",
+      };
+    }
     if (cmd.type === "STRATEGY") {
       const saved = await onSaveStrategyCommand(cmd.strategy);
       return {
@@ -1423,7 +1436,14 @@ export async function runArthaChatTurn(params: {
     trimmedContext,
   ].join("\n\n");
 
-  const apiKey = getEffectiveApiKey(settings);
+  const apiKey = forceLocalQuantOnly ? "" : getEffectiveApiKey(settings);
+
+  if (forceLocalQuantOnly) {
+    return {
+      engineUsed: "Quant Engine",
+      reply: generateOfflineQuantReply(userText, ctx, strategies, settings),
+    };
+  }
 
   try {
     // Prefer Vercel /api/chat backend when signed in to Supabase (protects server keys via JWT)

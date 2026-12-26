@@ -23,6 +23,9 @@ interface KpiSummaryStripProps {
   periodBadgeLabel?: string;
   periodCapitalFlow?: number;
   columns?: 2 | 4;
+  onFocusBrokers?: () => void;
+  onOpenRecords?: () => void;
+  onFocusAnalytics?: () => void;
 }
 
 export function KpiSummaryStrip({
@@ -33,6 +36,9 @@ export function KpiSummaryStrip({
   periodBadgeLabel = "ALL TIME",
   periodCapitalFlow,
   columns = 4,
+  onFocusBrokers,
+  onOpenRecords,
+  onFocusAnalytics,
 }: KpiSummaryStripProps) {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const breakdownRef = useRef<HTMLDivElement | null>(null);
@@ -68,12 +74,20 @@ export function KpiSummaryStrip({
       : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4";
 
   const cardClass =
-    "flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 transition-colors duration-200 hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16]";
+    "h-full flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 transition-all duration-200 hover:-translate-y-[1px] hover:border-slate-300 hover:shadow-md dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16] dark:hover:shadow-black/30";
+
+  const netTintClass = isProfit
+    ? "bg-gradient-to-br from-[#00B386]/[0.05] via-white to-white dark:from-[#00B386]/[0.07] dark:via-[#151B23] dark:to-[#151B23]"
+    : "bg-gradient-to-br from-[#EB5B3C]/[0.05] via-white to-white dark:from-[#F26D5B]/[0.07] dark:via-[#151B23] dark:to-[#151B23]";
 
   return (
     <section className={gridClass}>
       {/* 1. Balance & Trading Capital */}
-      <div ref={breakdownRef} className={`relative ${cardClass}`}>
+      <div
+        ref={breakdownRef}
+        onClick={() => onFocusBrokers?.()}
+        className={`relative ${cardClass} ${onFocusBrokers ? "cursor-pointer" : ""}`}
+      >
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -81,13 +95,16 @@ export function KpiSummaryStrip({
                 <Wallet className="h-4 w-4" />
               </span>
               <span className="truncate text-xs font-medium text-[#6B7280] dark:text-[#8B949E]">
-                Total Balance
+                Total Desk Balance
               </span>
             </div>
 
             <button
               type="button"
-              onClick={() => setShowBreakdown((v) => !v)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowBreakdown((v) => !v);
+              }}
               className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E5E7EB] bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-medium text-[#111827] transition hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#0D1117] dark:text-slate-200 dark:hover:border-white/[0.16]"
             >
               <span>{activeFilter === "ALL" ? "By Broker" : activeFilter}</span>
@@ -133,7 +150,10 @@ export function KpiSummaryStrip({
         </div>
 
         {showBreakdown && (
-          <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-xl dark:border-white/[0.1] dark:bg-[#151B23]">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-xl dark:border-white/[0.1] dark:bg-[#151B23]"
+          >
             <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8B949E]">
               Balance by Broker
             </p>
@@ -158,7 +178,10 @@ export function KpiSummaryStrip({
       </div>
 
       {/* 2. Margin Deployed & ROM % */}
-      <div className={cardClass}>
+      <div
+        onClick={() => onOpenRecords?.()}
+        className={`${cardClass} ${onOpenRecords ? "cursor-pointer" : ""}`}
+      >
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -200,7 +223,10 @@ export function KpiSummaryStrip({
       </div>
 
       {/* 3. Net Won After Taxes */}
-      <div className={cardClass}>
+      <div
+        onClick={() => onFocusAnalytics?.()}
+        className={`${cardClass} ${netTintClass} ${onFocusAnalytics ? "cursor-pointer" : ""}`}
+      >
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
@@ -256,7 +282,10 @@ export function KpiSummaryStrip({
       </div>
 
       {/* 4. Day Win Rate & Expectancy */}
-      <div className={cardClass}>
+      <div
+        onClick={() => onFocusAnalytics?.()}
+        className={`${cardClass} ${onFocusAnalytics ? "cursor-pointer" : ""}`}
+      >
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">

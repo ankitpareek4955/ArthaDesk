@@ -58,6 +58,7 @@ import {
   parseBrokerSnapshotText,
   type InspectedBrokerSheet,
 } from "../utils/importParsers";
+import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
 import { preprocessImageForOcr } from "../utils/ocrImagePreprocessor";
 
 interface SyncBrokersModalProps {
@@ -78,6 +79,11 @@ interface SyncBrokersModalProps {
     brokerName: BrokerName,
     targetBalance: number,
   ) => Promise<void>;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
 }
 
 interface UploadedScreenshotSummary {
@@ -129,7 +135,13 @@ export function SyncGrowwModal({
   onSaveSnapshot,
   onSaveScreenshotTrade: _onSaveScreenshotTrade,
   onSyncBrokerBalance,
+  isProActive = true,
+  onRequirePro,
 }: SyncBrokersModalProps) {
+  const primaryBrokerName: BrokerName = useMemo(
+    () => brokers.find((b) => b.is_primary)?.broker_name ?? "Groww",
+    [brokers],
+  );
   const [selectedBroker, setSelectedBroker] =
     useState<BrokerName>(initialBroker);
   const [tab, setTab] = useState<SyncTab>("REPORT");
@@ -226,11 +238,11 @@ export function SyncGrowwModal({
   // Sync initialBroker & initialTab whenever modal opens
   useEffect(() => {
     if (isOpen) {
-      setSelectedBroker(initialBroker);
+      setSelectedBroker(!isProActive ? primaryBrokerName : initialBroker);
       setTab(initialTab);
       setErrorMsg("");
     }
-  }, [isOpen, initialBroker, initialTab]);
+  }, [isOpen, initialBroker, initialTab, isProActive, primaryBrokerName]);
 
   // Keep Snapshot availableCash / marginUsed synced with selected broker when switching pills
   useEffect(() => {
@@ -860,24 +872,35 @@ export function SyncGrowwModal({
               ).map((broker) => {
                 const theme = BROKER_THEMES[broker];
                 const isSelected = selectedBroker === broker;
+                const isLocked = !isProActive && broker !== primaryBrokerName;
                 return (
                   <button
                     key={broker}
                     type="button"
-                    onClick={() => handleSelectBroker(broker)}
+                    onClick={() => {
+                      if (isLocked && onRequirePro) {
+                        onClose();
+                        onRequirePro("Unlock Multi-Broker Desk");
+                        return;
+                      }
+                      handleSelectBroker(broker);
+                    }}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                       isSelected
                         ? `${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder} shadow-sm`
+                        : isLocked
+                        ? "border-slate-200 bg-slate-50 text-slate-400 hover:border-amber-400/50 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-500"
                         : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-[#222835] dark:bg-[#12161F] dark:text-slate-400 dark:hover:border-[#323A4C] dark:hover:text-slate-200"
                     }`}
                   >
                     <span className={`h-2 w-2 rounded-full ${theme.dotBg}`} />
                     <span>{broker}</span>
-                    {broker === "Groww" && (
+                    {broker === primaryBrokerName && (
                       <span className="rounded bg-emerald-600/15 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-[#00D09C]/20 dark:text-[#00D09C]">
                         Primary
                       </span>
                     )}
+                    {isLocked && <ProLockBadge compact />}
                   </button>
                 );
               })}
@@ -932,6 +955,7 @@ export function SyncGrowwModal({
           >
             <Camera className="h-3.5 w-3.5" />
             <span>2. Upload Screenshot</span>
+            {!isProActive && <ProLockBadge compact />}
           </button>
           <button
             type="button"
@@ -1329,6 +1353,17 @@ export function SyncGrowwModal({
 
           {/* TAB 2: UNIVERSAL MULTI-IMAGE SCREENSHOT OCR + EDITABLE STAGING TABLE */}
           {tab === "SCREENSHOT" && (
+            !isProActive && onRequirePro ? (
+              <ProGateBanner
+                title="Screenshot OCR Auto-Extract (Pro)"
+                description="Free accounts include full CSV/Excel statement import and manual trade logging. Upgrade to Pro Pass to extract trades automatically from dark/light screenshots across Groww, Zerodha, Upstox & Angel One."
+                ctaLabel="Unlock OCR Sync (PRO)"
+                onUnlock={() => {
+                  onClose();
+                  onRequirePro("Unlock OCR Screenshot Sync");
+                }}
+              />
+            ) : (
             <div className="space-y-4">
               {/* Top Dropzone + Multi-Thumbnail Strip */}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -1931,6 +1966,7 @@ export function SyncGrowwModal({
                 </div>
               )}
             </div>
+            )
           )}
 
           {/* TAB 3: QUICK DAILY SNAPSHOT (10-SECOND SYNC) */}

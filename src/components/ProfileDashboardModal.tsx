@@ -28,9 +28,7 @@ import {
 import { useTheme } from "../context/ThemeContext";
 import type { WorkspaceMode } from "../hooks/useTradeLedger";
 import {
-  DEFAULT_BILLING_PLANS,
   type BillingPlan,
-  type BillingPlanCode,
   type PaymentOrderRecord,
 } from "../lib/billing";
 import type { PublicRouteId } from "./PublicCompliancePages";
@@ -76,9 +74,11 @@ interface ProfileDashboardModalProps {
   isProActive?: boolean;
   proUntil?: string | null;
   daysRemaining?: number;
-  checkoutBusyCode?: string | null;
   checkoutNotice?: { type: "ok" | "pending" | "err"; text: string } | null;
-  onBuyPlan?: (planCode: BillingPlanCode) => void;
+  onOpenUpgradeModal?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
   onRefreshBilling?: () => void;
   onOpenPublicRoute?: (route: PublicRouteId) => void;
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
@@ -104,14 +104,13 @@ export function ProfileDashboardModal({
   entries,
   riskRules,
   isKillSwitchActive,
-  billingPlans = DEFAULT_BILLING_PLANS,
+  billingPlans: _billingPlans,
   paymentOrders = [],
   isProActive = false,
   proUntil = null,
   daysRemaining = 0,
-  checkoutBusyCode = null,
   checkoutNotice = null,
-  onBuyPlan,
+  onOpenUpgradeModal,
   onRefreshBilling,
   onOpenPublicRoute,
   onWorkspaceModeChange,
@@ -1010,16 +1009,31 @@ export function ProfileDashboardModal({
                   </p>
                 </div>
 
-                {onRefreshBilling && user && (
-                  <button
-                    type="button"
-                    onClick={onRefreshBilling}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#00B386]/50 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>Refresh</span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenUpgradeModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenUpgradeModal("Upgrade to ArthaDesk Pro");
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#00B386] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#009e77]"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" />
+                      <span>{isProActive ? "Extend Pro Pass" : "Upgrade to Pro Pass"}</span>
+                    </button>
+                  )}
+                  {onRefreshBilling && user && (
+                    <button
+                      type="button"
+                      onClick={onRefreshBilling}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#00B386]/50 dark:border-slate-600/70 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Refresh</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {checkoutNotice && (
@@ -1036,59 +1050,36 @@ export function ProfileDashboardModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {billingPlans.map((plan) => {
-                  const isYearly = plan.duration_days >= 365;
-                  return (
-                    <div
-                      key={plan.code}
-                      className={`flex flex-col justify-between rounded-xl border p-4 ${
-                        isYearly
-                          ? "border-[#00B386] bg-emerald-50/40 dark:bg-[#00B386]/5"
-                          : "border-slate-200 bg-white dark:border-slate-700/60 dark:bg-[#0f172a]"
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                            {plan.name}
-                          </span>
-                          {isYearly && (
-                            <span className="rounded bg-[#00B386] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
-                              Best Value
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-2 flex items-baseline gap-1">
-                          <span className="font-num text-2xl font-bold text-slate-900 dark:text-white">
-                            ₹{Math.round(plan.amount_paise / 100)}
-                          </span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400">
-                            / {plan.duration_days} days prepaid
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={checkoutBusyCode !== null}
-                        onClick={() => onBuyPlan?.(plan.code)}
-                        className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#00B386] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#009e77] disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <CreditCard className="h-3.5 w-3.5" />
-                        <span>
-                          {checkoutBusyCode === plan.code
-                            ? "Opening Razorpay..."
-                            : isProActive
-                            ? `Extend +${plan.duration_days} Days`
-                            : !user
-                            ? "Sign In to Buy Pass"
-                            : `Buy ${plan.duration_days}-Day Pass`}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700/60 dark:bg-[#0f172a]">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  Free vs Pro Plan Breakdown
+                </h4>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700/50 dark:bg-slate-900/50">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      Free Tier (₹0 forever)
+                    </p>
+                    <ul className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                      <li>• 1 Primary broker + manual + Log Trade</li>
+                      <li>• Basic CSV/Excel (SheetJS) statement import</li>
+                      <li>• Latest 30 days / 50 entries (older history preserved)</li>
+                      <li>• Basic Equity Curve, Monthly P&amp;L &amp; Calendar</li>
+                      <li>• 3/day ArthaChat Quant preview</li>
+                    </ul>
+                  </div>
+                  <div className="rounded-lg border border-[#00B386]/35 bg-emerald-50/40 p-3 dark:bg-[#00B386]/5">
+                    <p className="text-xs font-semibold text-[#00B386]">
+                      Pro Pass (₹149 / 30d · ₹999 / 1y)
+                    </p>
+                    <ul className="mt-2 space-y-1 text-[11px] text-slate-700 dark:text-slate-200">
+                      <li>• Multi-broker workspaces &amp; custom fee profiles</li>
+                      <li>• OCR Screenshot &amp; Voice-to-Log trade entry</li>
+                      <li>• Full history + Deep Strategy/Mistake/Expiry Analytics</li>
+                      <li>• Unlimited Cloud AI ArthaChat &amp; Strategy Vault</li>
+                      <li>• Polygon Merkle Proofs &amp; CA ITR-3 CSV/PDF export</li>
+                    </ul>
+                  </div>
+                </div>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700/60 dark:bg-[#0f172a]">

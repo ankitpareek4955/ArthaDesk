@@ -205,11 +205,11 @@ export function PublicCompliancePages({
                   </p>
                   <ul className="mt-5 space-y-2.5 text-xs text-[#374151] dark:text-slate-300">
                     {[
-                      "Groww, Upstox, Angel One & Zerodha capital ledger",
-                      "Manual trade + deposit/withdrawal logging",
-                      "Day-wise P&L calendar with NSE/BSE holidays",
-                      "Full interactive Demo Preview mode",
-                      "Indian F&O statutory fee calculator",
+                      "1 Primary broker ledger + manual + Log Trade",
+                      "Basic CSV/Excel (SheetJS) statement import",
+                      "Latest 30 days or 50 recent entries (older entries archived safely)",
+                      "Day-wise P&L calendar, Equity Curve & Monthly P&L",
+                      "3/day ArthaChat Quant preview & Demo Preview mode",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-2">
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00B386]" />
@@ -248,11 +248,11 @@ export function PublicCompliancePages({
                   </p>
                   <ul className="mt-5 space-y-2.5 text-xs text-[#374151] dark:text-slate-300">
                     {[
-                      "CSV/Excel, OCR Screenshot & Voice-to-Log import tools",
-                      "Strategy Vault, Cost-of-Mistakes & Expiry Analytics",
-                      "ArthaChat AI rule-audit coach & ML Tilt-Risk alerts",
-                      "Polygon Amoy zero-PII Merkle proof anchoring",
-                      "CA-ready ITR-3 turnover & charges exports",
+                      "Multi-broker accounts (Groww, Upstox, Angel One, Zerodha) & custom fee profiles",
+                      "OCR Screenshot Sync (Tesseract) & Voice-to-Log trade entry",
+                      "Unlimited trading history + Deep Analytics (Mistakes, Strategy, Expiry)",
+                      "Unlimited Cloud AI ArthaChat, Strategy Vault & Bulk Import",
+                      "Polygon Amoy Merkle proofs & CA ITR-3 CSV/PDF exports",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-2">
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00B386]" />

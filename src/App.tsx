@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Eye,
   Info,
+  Lock,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -46,6 +47,7 @@ import {
   ProfileDashboardModal,
   type ProfileDashboardTab,
 } from "./components/ProfileDashboardModal";
+import { ProUpgradeModal } from "./components/ProUpgradeModal";
 import {
   PublicCompliancePages,
   type PublicRouteId,
@@ -71,7 +73,6 @@ import {
 } from "./hooks/useTradeLedger";
 import { useBotStrategies } from "./hooks/useBotStrategies";
 import { useTheme } from "./context/ThemeContext";
-import { startRazorpayCheckout, type BillingPlanCode } from "./lib/billing";
 import { supabase } from "./lib/supabaseClient";
 import { isNativeApp } from "./utils/nativePlatform";
 import { LandingPage } from "./pages/LandingPage";
@@ -219,11 +220,20 @@ export function App() {
   const [authNoticeMessage, setAuthNoticeMessage] = useState<string | null>(
     null,
   );
-  const [checkoutBusyCode, setCheckoutBusyCode] = useState<string | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState<{
     type: "ok" | "pending" | "err";
     text: string;
   } | null>(null);
+  const [proModalOpen, setProModalOpen] = useState(false);
+  const [proModalFeature, setProModalFeature] = useState<string | undefined>(
+    undefined,
+  );
+  const [proModalDescription, setProModalDescription] = useState<
+    string | undefined
+  >(undefined);
+  const [upgradeSuccessToast, setUpgradeSuccessToast] = useState<string | null>(
+    null,
+  );
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [feeProfileModalOpen, setFeeProfileModalOpen] = useState(false);
   const [feeProfiles, setFeeProfiles] = useState<
@@ -404,82 +414,6 @@ export function App() {
     }
   };
 
-  const handleBuyPlan = async (planCode: BillingPlanCode) => {
-    if (!user || !supabase) {
-      setProfileModalOpen(false);
-      setPublicRoute(null);
-      setAuthNoticeMessage(
-        "Sign in or create an account to link your prepaid ArthaDesk Pro Pass.",
-      );
-      setEntryStage("AUTH");
-      return;
-    }
-
-    setCheckoutNotice(null);
-    setCheckoutBusyCode(planCode);
-
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) {
-        setAuthNoticeMessage(
-          "Your session expired. Sign in again to complete your Pro Pass purchase.",
-        );
-        setPublicRoute(null);
-        setEntryStage("AUTH");
-        setCheckoutBusyCode(null);
-        return;
-      }
-
-      const displayName =
-        typeof user.user_metadata?.full_name === "string"
-          ? user.user_metadata.full_name
-          : undefined;
-
-      await startRazorpayCheckout({
-        planCode,
-        accessToken,
-        userEmail: user.email,
-        userName: displayName,
-        onSuccess: (nextProUntil) => {
-          setCheckoutBusyCode(null);
-          setCheckoutNotice({
-            type: "ok",
-            text: `ArthaDesk Pro Pass activated until ${formatDateIN(nextProUntil.slice(0, 10))}.`,
-          });
-          void refreshEntitlement();
-        },
-        onPending: (msg) => {
-          setCheckoutBusyCode(null);
-          setCheckoutNotice({
-            type: "pending",
-            text: msg,
-          });
-          schedulePendingRefresh();
-        },
-        onError: (msg) => {
-          setCheckoutBusyCode(null);
-          setCheckoutNotice({
-            type: "err",
-            text: msg,
-          });
-        },
-        onDismiss: () => {
-          setCheckoutBusyCode(null);
-        },
-      });
-    } catch (err) {
-      setCheckoutBusyCode(null);
-      setCheckoutNotice({
-        type: "err",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Unable to open Razorpay Checkout.",
-      });
-    }
-  };
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -646,8 +580,37 @@ export function App() {
 
   const handleStepMonth = (delta: number) => {
     const dt = new Date(Date.UTC(calYear, calMonth + delta, 1));
+    if (!hasProAccess && delta < 0) {
+      const targetMonthEndISO = new Date(
+        Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0),
+      )
+        .toISOString()
+        .slice(0, 10);
+      if (targetMonthEndISO < addDaysISO(todayIST, -30)) {
+        openBillingPaywall(
+          "Unlock Full History & Analytics",
+          "Free accounts include the latest 30 days. Upgrade to ArthaDesk Pro Pass to explore older monthly boards.",
+        );
+        return;
+      }
+    }
     setCalYear(dt.getUTCFullYear());
     setCalMonth(dt.getUTCMonth());
+  };
+
+  const handleStepWeek = (deltaWeeks: number) => {
+    const nextStart = addDaysISO(weekStartISO, deltaWeeks * 7);
+    if (!hasProAccess && deltaWeeks < 0) {
+      const nextEnd = addDaysISO(nextStart, 6);
+      if (nextEnd < addDaysISO(todayIST, -30)) {
+        openBillingPaywall(
+          "Unlock Full History & Analytics",
+          "Free accounts include the latest 30 days. Upgrade to ArthaDesk Pro Pass to explore older weekly boards.",
+        );
+        return;
+      }
+    }
+    setWeekStartISO(nextStart);
   };
 
   const handleResetToCurrentMonth = () => {
@@ -697,12 +660,72 @@ export function App() {
     broker: BrokerName = "Groww",
     tab: "REPORT" | "SCREENSHOT" | "SNAPSHOT" = "REPORT",
   ) => {
-    setSyncInitialBroker(broker);
+    const primaryName = primaryBroker?.broker_name ?? "Groww";
+    if (!hasProAccess && (broker !== primaryName || tab === "SCREENSHOT")) {
+      openBillingPaywall(
+        tab === "SCREENSHOT"
+          ? "Unlock OCR Screenshot Sync"
+          : "Unlock Multi-Broker Desk",
+      );
+      return;
+    }
+    setSyncInitialBroker(!hasProAccess ? primaryName : broker);
     setSyncInitialTab(tab);
     setSyncModalOpen(true);
   };
 
   const effectiveMode: WorkspaceMode = user ? workspaceMode : "DEMO";
+  const hasProAccess = isDemoMode || effectiveMode === "DEMO" || isProActive;
+  const freeWindowCutoffISO = addDaysISO(todayIST, -30);
+  const prevMonthLocked =
+    !hasProAccess &&
+    new Date(Date.UTC(calYear, calMonth, 0)).toISOString().slice(0, 10) <
+      freeWindowCutoffISO;
+  const prevWeekLocked =
+    !hasProAccess && addDaysISO(weekStartISO, -1) < freeWindowCutoffISO;
+
+  const openBillingPaywall = (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => {
+    setProModalFeature(triggerFeature);
+    setProModalDescription(triggerDescription);
+    setProModalOpen(true);
+  };
+
+  const handleUpgradeSuccess = (
+    nextProUntil: string,
+    unlockedFeature?: string,
+  ) => {
+    setProModalOpen(false);
+    const untilLabel = formatDateIN(nextProUntil.slice(0, 10));
+    setCheckoutNotice({
+      type: "ok",
+      text: `ArthaDesk Pro Pass activated until ${untilLabel}.`,
+    });
+    setUpgradeSuccessToast(
+      `ArthaDesk Pro Pass activated until ${untilLabel}. All Pro tools are now unlocked.`,
+    );
+    window.setTimeout(() => setUpgradeSuccessToast(null), 7000);
+    void refreshEntitlement();
+    if (unlockedFeature === "Unlock CA Tax Report") {
+      setTaxReportModalOpen(true);
+    } else if (unlockedFeature === "Unlock Broker Fee Profiles") {
+      setFeeProfileModalOpen(true);
+    }
+  };
+
+  useEffect(() => {
+    if (hasProAccess) return;
+    const primaryName = primaryBroker?.broker_name ?? "Groww";
+    if (activeFilter !== "ALL" && activeFilter !== primaryName) {
+      setActiveFilter("ALL");
+    }
+    if (activeView === "BROKER" && selectedBroker !== primaryName) {
+      setSelectedBroker(primaryName);
+      setActiveView("OVERVIEW");
+    }
+  }, [hasProAccess, primaryBroker?.broker_name, activeFilter, activeView, selectedBroker]);
 
   const handleLayoutModeChange = (next: LayoutMode) => {
     setLayoutMode(next);
@@ -996,11 +1019,32 @@ export function App() {
           isAuthenticated={Boolean(user)}
           isProActive={isProActive}
           proUntil={proUntil}
-          checkoutBusyCode={checkoutBusyCode}
+          checkoutBusyCode={null}
           checkoutNotice={checkoutNotice}
           onNavigateRoute={(next) => navigatePublicRoute(next)}
           onBackToApp={() => navigatePublicRoute(null)}
-          onBuyPlan={(code) => void handleBuyPlan(code)}
+          onBuyPlan={() => openBillingPaywall("Upgrade to ArthaDesk Pro")}
+        />
+        <ProUpgradeModal
+          open={proModalOpen}
+          onClose={() => setProModalOpen(false)}
+          triggerFeature={proModalFeature}
+          triggerDescription={proModalDescription}
+          user={user}
+          supabase={supabase}
+          plans={billingPlans}
+          isProActive={isProActive}
+          proUntil={proUntil}
+          onSuccess={handleUpgradeSuccess}
+          onPending={(msg) => {
+            setCheckoutNotice({ type: "pending", text: msg });
+            schedulePendingRefresh();
+          }}
+          onRequireSignIn={(msg) => {
+            setPublicRoute(null);
+            if (msg) setAuthNoticeMessage(msg);
+            setEntryStage("AUTH");
+          }}
         />
       </>
     );
@@ -1077,6 +1121,11 @@ export function App() {
   }
 
   const handleSelectBrokerWorkspace = (broker: BrokerName) => {
+    const primaryName = primaryBroker?.broker_name ?? "Groww";
+    if (!hasProAccess && broker !== primaryName) {
+      openBillingPaywall("Unlock Multi-Broker Desk");
+      return;
+    }
     setSelectedBroker(broker);
     setActiveFilter(broker);
     handleLayoutModeChange("tabs");
@@ -1084,6 +1133,11 @@ export function App() {
   };
 
   const handleGlobalFilterChange = (filter: BrokerFilter) => {
+    const primaryName = primaryBroker?.broker_name ?? "Groww";
+    if (!hasProAccess && filter !== "ALL" && filter !== primaryName) {
+      openBillingPaywall("Unlock Multi-Broker Desk");
+      return;
+    }
     setActiveFilter(filter);
     if (filter !== "ALL") {
       setSelectedBroker(filter);
@@ -1206,11 +1260,8 @@ export function App() {
           setProfileModalTab(tab);
           setProfileModalOpen(true);
         }}
-        isProActive={isProActive}
-        onOpenBilling={() => {
-          setProfileModalTab("BILLING");
-          setProfileModalOpen(true);
-        }}
+        isProActive={hasProAccess}
+        onOpenBilling={openBillingPaywall}
         profileSummary={{
           netPnl: accountOverallKpi.netTradingPnl,
           tradeCount: accountOverallKpi.tradeCount,
@@ -1269,6 +1320,21 @@ export function App() {
                 <span>Sync Queue Now</span>
               </button>
             )}
+          </div>
+        )}
+        {upgradeSuccessToast && (
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-[#00B386]/40 bg-[#00B386]/10 px-4 py-2.5 text-xs font-medium text-[#008f6b] dark:text-[#6EE7C8]">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#00B386]" />
+              <span>{upgradeSuccessToast}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUpgradeSuccessToast(null)}
+              className="rounded p-1 opacity-75 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
         {statusBanner && (
@@ -1439,10 +1505,23 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => handleStepMonth(-1)}
-                            className="rounded p-0.5 text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                            className={`rounded p-0.5 transition ${
+                              prevMonthLocked
+                                ? "text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                                : "text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                            }`}
                             aria-label="Previous Month"
+                            title={
+                              prevMonthLocked
+                                ? "Older months require ArthaDesk Pro Pass"
+                                : "Previous Month"
+                            }
                           >
-                            <ChevronLeft className="h-3.5 w-3.5" />
+                            {prevMonthLocked ? (
+                              <Lock className="h-3 w-3" />
+                            ) : (
+                              <ChevronLeft className="h-3.5 w-3.5" />
+                            )}
                           </button>
                           <span className="font-num tabular-nums min-w-[104px] text-center font-semibold text-[#111827] dark:text-slate-200">
                             {monthRangeInfo.label}
@@ -1469,22 +1548,31 @@ export function App() {
                         <div className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs dark:border-white/[0.08] dark:bg-[#151B23]">
                           <button
                             type="button"
-                            onClick={() =>
-                              setWeekStartISO((prev) => addDaysISO(prev, -7))
-                            }
-                            className="rounded p-0.5 text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                            onClick={() => handleStepWeek(-1)}
+                            className={`rounded p-0.5 transition ${
+                              prevWeekLocked
+                                ? "text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                                : "text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                            }`}
                             aria-label="Previous Week"
+                            title={
+                              prevWeekLocked
+                                ? "Older weeks require ArthaDesk Pro Pass"
+                                : "Previous Week"
+                            }
                           >
-                            <ChevronLeft className="h-3.5 w-3.5" />
+                            {prevWeekLocked ? (
+                              <Lock className="h-3 w-3" />
+                            ) : (
+                              <ChevronLeft className="h-3.5 w-3.5" />
+                            )}
                           </button>
                           <span className="font-num tabular-nums min-w-[132px] text-center font-semibold text-[#111827] dark:text-slate-200">
                             {formatWeekRangeLabel(weekStartISO)}
                           </span>
                           <button
                             type="button"
-                            onClick={() =>
-                              setWeekStartISO((prev) => addDaysISO(prev, 7))
-                            }
+                            onClick={() => handleStepWeek(1)}
                             className="rounded p-0.5 text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
                             aria-label="Next Week"
                           >
@@ -1512,6 +1600,20 @@ export function App() {
                     timeframe={timeframe}
                     periodBadgeLabel={periodBadgeLabel}
                     periodCapitalFlow={periodCapitalFlow}
+                    onFocusBrokers={() =>
+                      document
+                        .getElementById("section-brokers")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                    onOpenRecords={() => {
+                      setProfileModalTab("RECORDS");
+                      setProfileModalOpen(true);
+                    }}
+                    onFocusAnalytics={() =>
+                      document
+                        .getElementById("section-analytics")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
                   />
                 </section>
 
@@ -1536,6 +1638,8 @@ export function App() {
                     onUpdateMargin={updateBrokerMargin}
                     onSyncBroker={handleOpenSyncBroker}
                     periodBadgeLabel={periodBadgeLabel}
+                    isProActive={hasProAccess}
+                    onRequirePro={openBillingPaywall}
                   />
 
                   {timeframe === "monthly" && (
@@ -1611,6 +1715,8 @@ export function App() {
                       .getElementById("section-ml-proof")
                       ?.scrollIntoView({ behavior: "smooth", block: "start" });
                   }}
+                  isProActive={hasProAccess}
+                  onRequirePro={openBillingPaywall}
                 />
               </aside>
             </div>
@@ -1645,6 +1751,8 @@ export function App() {
                   brokerStats={brokerStats}
                   activeFilter={activeFilter}
                   layoutSection="DEEP_ONLY"
+                  isProActive={hasProAccess}
+                  onRequirePro={openBillingPaywall}
                 />
               </SectionErrorBoundary>
             </div>
@@ -1660,6 +1768,8 @@ export function App() {
                   isRealDeskActive={isRealDeskActive}
                   supabase={supabase}
                   userId={user?.id}
+                  isProActive={hasProAccess}
+                  onRequirePro={openBillingPaywall}
                 />
               </SectionErrorBoundary>
             </div>
@@ -1673,6 +1783,8 @@ export function App() {
                 onEditEntry={handleEditEntry}
                 onDeleteEntry={deleteEntry}
                 onOpenTaxReport={() => setTaxReportModalOpen(true)}
+                isProActive={hasProAccess}
+                onRequirePro={openBillingPaywall}
               />
             </div>
           </>
@@ -1724,10 +1836,23 @@ export function App() {
                         <button
                           type="button"
                           onClick={() => handleStepMonth(-1)}
-                          className="rounded p-0.5 text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                          className={`rounded p-0.5 transition ${
+                            prevMonthLocked
+                              ? "text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                              : "text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                          }`}
                           aria-label="Previous Month"
+                          title={
+                            prevMonthLocked
+                              ? "Older months require ArthaDesk Pro Pass"
+                              : "Previous Month"
+                          }
                         >
-                          <ChevronLeft className="h-3.5 w-3.5" />
+                          {prevMonthLocked ? (
+                            <Lock className="h-3 w-3" />
+                          ) : (
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          )}
                         </button>
                         <span className="font-num tabular-nums min-w-[104px] text-center font-semibold text-[#111827] dark:text-slate-200">
                           {monthRangeInfo.label}
@@ -1754,22 +1879,31 @@ export function App() {
                       <div className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs dark:border-white/[0.08] dark:bg-[#151B23]">
                         <button
                           type="button"
-                          onClick={() =>
-                            setWeekStartISO((prev) => addDaysISO(prev, -7))
-                          }
-                          className="rounded p-0.5 text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                          onClick={() => handleStepWeek(-1)}
+                          className={`rounded p-0.5 transition ${
+                            prevWeekLocked
+                              ? "text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                              : "text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
+                          }`}
                           aria-label="Previous Week"
+                          title={
+                            prevWeekLocked
+                              ? "Older weeks require ArthaDesk Pro Pass"
+                              : "Previous Week"
+                          }
                         >
-                          <ChevronLeft className="h-3.5 w-3.5" />
+                          {prevWeekLocked ? (
+                            <Lock className="h-3 w-3" />
+                          ) : (
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          )}
                         </button>
                         <span className="font-num tabular-nums min-w-[132px] text-center font-semibold text-[#111827] dark:text-slate-200">
                           {formatWeekRangeLabel(weekStartISO)}
                         </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            setWeekStartISO((prev) => addDaysISO(prev, 7))
-                          }
+                          onClick={() => handleStepWeek(1)}
                           className="rounded p-0.5 text-[#6B7280] hover:text-[#111827] dark:text-[#8B949E] dark:hover:text-white"
                           aria-label="Next Week"
                         >
@@ -1797,6 +1931,12 @@ export function App() {
                   timeframe={timeframe}
                   periodBadgeLabel={periodBadgeLabel}
                   periodCapitalFlow={periodCapitalFlow}
+                  onFocusBrokers={() => handleViewChange("OVERVIEW")}
+                  onOpenRecords={() => {
+                    setProfileModalTab("RECORDS");
+                    setProfileModalOpen(true);
+                  }}
+                  onFocusAnalytics={() => handleViewChange("ANALYTICS")}
                 />
               </div>
 
@@ -1811,6 +1951,8 @@ export function App() {
                 onUpdateMargin={updateBrokerMargin}
                 onSyncBroker={handleOpenSyncBroker}
                 periodBadgeLabel={periodBadgeLabel}
+                isProActive={hasProAccess}
+                onRequirePro={openBillingPaywall}
               />
 
               {timeframe === "monthly" && (
@@ -1878,6 +2020,8 @@ export function App() {
                 onOpenRiskRules={() => setRiskRulesModalOpen(true)}
                 onOpenFeeProfiles={() => setFeeProfileModalOpen(true)}
                 onJumpToMlProof={() => handleViewChange("ANALYTICS")}
+                isProActive={hasProAccess}
+                onRequirePro={openBillingPaywall}
               />
             </aside>
           </div>
@@ -1924,6 +2068,8 @@ export function App() {
             onDeleteEntry={deleteEntry}
             onOpenTaxReport={() => setTaxReportModalOpen(true)}
             onSharePnlCard={() => handleOpenShareCard("MONTH")}
+            isProActive={hasProAccess}
+            onRequirePro={openBillingPaywall}
           />
         )}
 
@@ -1959,6 +2105,8 @@ export function App() {
                 activeFilter={activeFilter}
                 layoutSection="DEEP_ONLY"
                 onBrokerFilterChange={handleGlobalFilterChange}
+                isProActive={hasProAccess}
+                onRequirePro={openBillingPaywall}
               />
             </SectionErrorBoundary>
             <SectionErrorBoundary title="Behavioral ML & Polygon Proof">
@@ -1970,6 +2118,8 @@ export function App() {
                 isRealDeskActive={isRealDeskActive}
                 supabase={supabase}
                 userId={user?.id}
+                isProActive={hasProAccess}
+                onRequirePro={openBillingPaywall}
               />
             </SectionErrorBoundary>
           </>
@@ -1983,6 +2133,8 @@ export function App() {
             onEditEntry={handleEditEntry}
             onDeleteEntry={deleteEntry}
             onOpenTaxReport={() => setTaxReportModalOpen(true)}
+            isProActive={hasProAccess}
+            onRequirePro={openBillingPaywall}
           />
         )}
         </>
@@ -2051,6 +2203,8 @@ export function App() {
         daySummary={dailyMap.get(drawerDate)}
         vaultStrategies={botVault.activeStrategyNames}
         feeProfiles={feeProfiles}
+        isProActive={hasProAccess}
+        onRequirePro={openBillingPaywall}
         onClose={() => {
           setDrawerOpen(false);
           setEditingEntry(null);
@@ -2102,6 +2256,8 @@ export function App() {
           onSaveSnapshot={saveBrokerSnapshot}
           onSaveScreenshotTrade={addEntry}
           onSyncBrokerBalance={syncBrokerBalance}
+          isProActive={hasProAccess}
+          onRequirePro={openBillingPaywall}
         />
       </SectionErrorBoundary>
 
@@ -2111,6 +2267,8 @@ export function App() {
         profiles={feeProfiles}
         onSaveProfile={handleSaveFeeProfile}
         initialBroker={activeFilter !== "ALL" ? activeFilter : "Groww"}
+        isProActive={hasProAccess}
+        onRequirePro={openBillingPaywall}
       />
 
       <RiskRulesModal
@@ -2142,6 +2300,8 @@ export function App() {
         enrichedEntries={enrichedEntries}
         availableBrokers={selectedBrokerSubset}
         userEmail={user?.email}
+        isProActive={hasProAccess}
+        onRequirePro={openBillingPaywall}
       />
 
       <SharePnlCardModal
@@ -2181,14 +2341,34 @@ export function App() {
         isProActive={isProActive}
         proUntil={proUntil}
         daysRemaining={daysRemaining}
-        checkoutBusyCode={checkoutBusyCode}
         checkoutNotice={checkoutNotice}
-        onBuyPlan={(code) => void handleBuyPlan(code)}
+        onOpenUpgradeModal={openBillingPaywall}
         onRefreshBilling={() => void refreshEntitlement()}
         onOpenPublicRoute={(route) => navigatePublicRoute(route)}
         onSignOut={async () => {
           await signOut();
           setEntryStage("LANDING");
+        }}
+      />
+
+      <ProUpgradeModal
+        open={proModalOpen}
+        onClose={() => setProModalOpen(false)}
+        triggerFeature={proModalFeature}
+        triggerDescription={proModalDescription}
+        user={user}
+        supabase={supabase}
+        plans={billingPlans}
+        isProActive={isProActive}
+        proUntil={proUntil}
+        onSuccess={handleUpgradeSuccess}
+        onPending={(msg) => {
+          setCheckoutNotice({ type: "pending", text: msg });
+          schedulePendingRefresh();
+        }}
+        onRequireSignIn={(msg) => {
+          if (msg) setAuthNoticeMessage(msg);
+          setEntryStage("AUTH");
         }}
       />
 
@@ -2246,6 +2426,8 @@ export function App() {
           onDeleteRule={botVault.deleteRule}
           onResetDefaultRules={botVault.resetDefaultRules}
           onRequireSignIn={() => setEntryStage("AUTH")}
+          isProActive={hasProAccess}
+          onRequirePro={openBillingPaywall}
         />
       </SectionErrorBoundary>
       </div>

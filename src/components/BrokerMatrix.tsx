@@ -3,6 +3,7 @@ import { ArrowUpRight, Check, Edit3, Zap } from "lucide-react";
 import type { BrokerFilter, BrokerName, BrokerStats } from "../types/trading";
 import { formatINR, formatPct } from "../utils/formatters";
 import { BrokerBadge } from "./BrokerBadge";
+import { ProLockBadge } from "./ProLockBadge";
 
 interface BrokerMatrixProps {
   stats: BrokerStats[];
@@ -13,6 +14,11 @@ interface BrokerMatrixProps {
   onSyncBroker?: (broker: BrokerName) => void;
   periodBadgeLabel?: string;
   compactGrid?: boolean;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
 }
 
 export function BrokerMatrix({
@@ -24,6 +30,8 @@ export function BrokerMatrix({
   onSyncBroker,
   periodBadgeLabel,
   compactGrid = false,
+  isProActive = true,
+  onRequirePro,
 }: BrokerMatrixProps) {
   // Show the expanded single-broker telemetry strip ONLY when a single broker is actively filtered
   const focusedBrokerStats =
@@ -184,17 +192,29 @@ export function BrokerMatrix({
             s.depositedCapital === 0 &&
             s.withdrawals === 0;
 
+          const lockedSecondary = !isProActive && !s.broker.is_primary;
+
           return (
             <div
               key={s.broker.id}
-              onClick={() => onToggleBrokerFilter(s.broker.broker_name)}
+              onClick={() => {
+                if (lockedSecondary && onRequirePro) {
+                  onRequirePro("Unlock Multi-Broker Desk");
+                  return;
+                }
+                onToggleBrokerFilter(s.broker.broker_name);
+              }}
               title={
-                isSelected
+                lockedSecondary
+                  ? "Multi-broker tracking requires ArthaDesk Pro"
+                  : isSelected
                   ? "Click to reset to All Brokers"
                   : `Filter dashboard by ${s.broker.broker_name}`
               }
               className={`cursor-pointer rounded-2xl border p-4 sm:p-5 transition-colors duration-200 ${
-                isSelected
+                lockedSecondary
+                  ? "border-[#E5E7EB]/80 bg-white/80 opacity-85 hover:border-amber-400/60 dark:border-white/[0.06] dark:bg-[#151B23]/75"
+                  : isSelected
                   ? "border-[#00B386] bg-white ring-1 ring-[#00B386]/20 dark:border-[#00B386]/70 dark:bg-[#151B23]"
                   : isZeroActivity
                   ? "border-[#E5E7EB] bg-white hover:border-slate-300 dark:border-white/[0.08] dark:bg-[#151B23] dark:hover:border-white/[0.16]"
@@ -202,23 +222,39 @@ export function BrokerMatrix({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <BrokerBadge
-                  broker={s.broker.broker_name}
-                  showPrimaryTag={s.broker.is_primary}
-                />
+                <div className="flex items-center gap-1.5">
+                  <BrokerBadge
+                    broker={s.broker.broker_name}
+                    showPrimaryTag={s.broker.is_primary}
+                  />
+                  {lockedSecondary && (
+                    <ProLockBadge
+                      compact
+                      onClick={() => onRequirePro?.("Unlock Multi-Broker Desk")}
+                    />
+                  )}
+                </div>
                 <div className="flex items-center gap-1.5">
                   {onSyncBroker && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (lockedSecondary && onRequirePro) {
+                          onRequirePro("Unlock Multi-Broker Desk");
+                          return;
+                        }
                         onSyncBroker(s.broker.broker_name);
                       }}
-                      title={`Sync ${s.broker.broker_name} (Free Report, Screenshot OCR, or 10s Snapshot)`}
+                      title={
+                        lockedSecondary
+                          ? "Multi-broker sync requires ArthaDesk Pro"
+                          : `Sync ${s.broker.broker_name} (Free Report, Screenshot OCR, or 10s Snapshot)`
+                      }
                       className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200 dark:border-slate-600/70 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700"
                     >
                       <Zap className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                      <span>Sync</span>
+                      <span>{lockedSecondary ? "Unlock" : "Sync"}</span>
                     </button>
                   )}
                   <span

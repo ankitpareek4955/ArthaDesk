@@ -36,6 +36,7 @@ import {
   isNativeApp,
   openExternalUrl,
 } from "../utils/nativePlatform";
+import { ProLockBadge } from "./ProLockBadge";
 
 interface ProofVerifyBadgeProps {
   entries: EnrichedLedgerEntry[];
@@ -45,6 +46,11 @@ interface ProofVerifyBadgeProps {
   isRealDeskActive: boolean;
   supabase: SupabaseClient | null;
   userId?: string;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
 }
 
 function formatInrCompact(val: number): string {
@@ -69,6 +75,8 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
   isRealDeskActive,
   supabase,
   userId,
+  isProActive = true,
+  onRequirePro,
 }) => {
   const mlConfiguredUrl = resolveMlApiUrl();
 
@@ -163,6 +171,11 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
     setAnchorError(null);
     setAnchorSuccessMsg(null);
 
+    if (!isProActive && onRequirePro) {
+      onRequirePro("Unlock Verified Proof");
+      return;
+    }
+
     if (!isRealDeskActive) {
       setAnchorError(
         "Switch to My Real Desk (signed in) to anchor a zero-PII proof on Polygon.",
@@ -214,6 +227,10 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
   };
 
   const handleCopyVerifyLink = async (proofId: string) => {
+    if (!isProActive && onRequirePro) {
+      onRequirePro("Unlock Verified Proof");
+      return;
+    }
     const base = isNativeApp()
       ? `${getServerApiBase() || "https://arthadesk.vercel.app"}/`
       : `${window.location.origin}${window.location.pathname}`;
@@ -397,6 +414,12 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
               <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                 Zero-PII
               </span>
+              {!isProActive && (
+                <ProLockBadge
+                  compact
+                  onClick={() => onRequirePro?.("Unlock Verified Proof")}
+                />
+              )}
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Anchors a salted SHA-256 Merkle root of up to 500 trades on
@@ -408,12 +431,15 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
             type="button"
             onClick={handleAnchorProof}
             disabled={
-              anchoring || !isRealDeskActive || anchorableTrades.length === 0
+              isProActive &&
+              (anchoring || !isRealDeskActive || anchorableTrades.length === 0)
             }
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Link2 className="h-3.5 w-3.5" />
-            {anchoring
+            {!isProActive
+              ? "Unlock Proof Anchoring (PRO)"
+              : anchoring
               ? "Anchoring..."
               : `Anchor ${anchorableTrades.length} Trade${anchorableTrades.length === 1 ? "" : "s"}`}
           </button>
@@ -490,10 +516,14 @@ export const ProofVerifyBadge: React.FC<ProofVerifyBadgeProps> = ({
                     type="button"
                     onClick={() => handleCopyVerifyLink(proof.id)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#10131A] dark:text-slate-200 dark:hover:bg-white/[0.06]"
-                    title="Copy public verification link"
+                    title={
+                      isProActive
+                        ? "Copy public verification link"
+                        : "Pro Pass required to share verification links"
+                    }
                   >
                     <Copy className="h-3 w-3" />
-                    {copiedId === proof.id ? "Copied" : "Link"}
+                    {copiedId === proof.id ? "Copied" : isProActive ? "Link" : "Share (PRO)"}
                   </button>
                   {proof.tx_hash && (() => {
                     const txUrl =

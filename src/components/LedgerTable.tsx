@@ -17,15 +17,21 @@ import {
   type EnrichedLedgerEntry,
   type EntryType,
 } from "../types/trading";
-import { formatDateIN, formatINR, formatPct } from "../utils/formatters";
+import { formatDateIN, formatINR, formatPct, getTodayIST } from "../utils/formatters";
 import { getEntrySignedImpact } from "../utils/ledgerAnalytics";
 import { BrokerBadge } from "./BrokerBadge";
+import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
 
 interface LedgerTableProps {
   enrichedEntries: EnrichedLedgerEntry[];
   activeFilter: BrokerFilter;
   availableBrokers?: BrokerName[];
   lockBrokerFilter?: boolean;
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
   onEditEntry: (entry: EnrichedLedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
   onOpenTaxReport?: () => void;
@@ -47,6 +53,8 @@ export function LedgerTable({
   activeFilter,
   availableBrokers,
   lockBrokerFilter = false,
+  isProActive = true,
+  onRequirePro,
   onEditEntry,
   onDeleteEntry,
   onOpenTaxReport,
@@ -63,13 +71,33 @@ export function LedgerTable({
   const [lightboxEntry, setLightboxEntry] =
     useState<EnrichedLedgerEntry | null>(null);
 
+  const { accessibleEntries, archivedCount } = useMemo(() => {
+    if (isProActive) {
+      return { accessibleEntries: enrichedEntries, archivedCount: 0 };
+    }
+    const today = new Date(`${getTodayIST()}T00:00:00Z`);
+    const cutoff = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    // Non-destructive Free window: keep latest 30 days OR latest 50 entries accessible
+    const latest50Ids = new Set(enrichedEntries.slice(-50).map((e) => e.id));
+    const visible = enrichedEntries.filter(
+      (e) => e.entry_date >= cutoff || latest50Ids.has(e.id),
+    );
+    return {
+      accessibleEntries: visible,
+      archivedCount: Math.max(0, enrichedEntries.length - visible.length),
+    };
+  }, [enrichedEntries, isProActive]);
+
   const strategyOptions = useMemo(() => {
     const set = new Set<string>(STRATEGY_PRESETS);
-    for (const e of enrichedEntries) {
+    for (const e of accessibleEntries) {
       if (e.strategy?.trim()) set.add(e.strategy.trim());
     }
     return Array.from(set);
-  }, [enrichedEntries]);
+  }, [accessibleEntries]);
 
   const effectiveBrokerFilter = lockBrokerFilter
     ? activeFilter
@@ -79,7 +107,7 @@ export function LedgerTable({
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = enrichedEntries.filter((e) => {
+    const list = accessibleEntries.filter((e) => {
       if (
         effectiveBrokerFilter !== "ALL" &&
         e.broker_name !== effectiveBrokerFilter
@@ -104,7 +132,7 @@ export function LedgerTable({
 
     return newestFirst ? [...list].reverse() : list;
   }, [
-    enrichedEntries,
+    accessibleEntries,
     effectiveBrokerFilter,
     typeFilter,
     segmentFilter,
@@ -136,7 +164,8 @@ export function LedgerTable({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
               >
                 <Scale className="h-3.5 w-3.5" />
-                Tax / CA Report
+                <span>Tax / CA Report</span>
+                {!isProActive && <ProLockBadge compact />}
               </button>
             )}
             <button
@@ -241,6 +270,16 @@ export function LedgerTable({
           </div>
         </div>
       </div>
+
+      {!isProActive && archivedCount > 0 && onRequirePro && (
+        <div className="mt-3">
+          <ProGateBanner
+            title={`Free Window Active (${accessibleEntries.length} Recent Entries)`}
+            description={`${archivedCount} older archived entries are safely stored in your account. Unlock ArthaDesk Pro to browse, filter, and export your full lifetime history.`}
+            onUnlock={() => onRequirePro("Unlock Full History & Analytics")}
+          />
+        </div>
+      )}
 
       <div className="mt-3 max-h-[560px] overflow-auto">
         <table className="w-full min-w-[1160px] border-collapse text-left text-xs">

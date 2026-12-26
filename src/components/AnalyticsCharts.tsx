@@ -25,6 +25,7 @@ import type {
   StrategyPerformancePoint,
 } from "../types/trading";
 import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
+import { ProGateBanner } from "./ProLockBadge";
 
 interface AnalyticsChartsProps {
   equityCurve: EquityCurvePoint[];
@@ -36,6 +37,11 @@ interface AnalyticsChartsProps {
   brokerStats: BrokerStats[];
   activeFilter: BrokerFilter;
   layoutSection?: "ALL" | "CHARTS_ONLY" | "DEEP_ONLY";
+  isProActive?: boolean;
+  onRequirePro?: (
+    triggerFeature?: string,
+    triggerDescription?: string,
+  ) => void;
   onBrokerFilterChange?: (filter: BrokerFilter) => void;
 }
 
@@ -49,6 +55,8 @@ export function AnalyticsCharts({
   brokerStats,
   activeFilter,
   layoutSection = "ALL",
+  isProActive = true,
+  onRequirePro,
   onBrokerFilterChange,
 }: AnalyticsChartsProps) {
   const { isDark } = useTheme();
@@ -61,23 +69,31 @@ export function AnalyticsCharts({
   const tickFill = isDark ? "#64748B" : "#64748B";
   const tooltipStyle = isDark
     ? {
-        backgroundColor: "#0B0E14",
-        border: "1px solid #242B3A",
-        borderRadius: "10px",
+        backgroundColor: "#0E141D",
+        border: "1px solid rgba(255,255,255,0.12)",
+        borderRadius: "12px",
+        padding: "10px 12px",
         fontSize: "12px",
-        color: "#E2E8F0",
+        color: "#F1F5F9",
+        boxShadow: "0 16px 36px -10px rgba(0, 0, 0, 0.65)",
       }
     : {
         backgroundColor: "#FFFFFF",
-        border: "1px solid #E2E8F0",
-        borderRadius: "10px",
+        border: "1px solid #E5E7EB",
+        borderRadius: "12px",
+        padding: "10px 12px",
         fontSize: "12px",
-        color: "#0F172A",
-        boxShadow: "0 10px 25px -5px rgba(15, 23, 42, 0.1)",
+        color: "#111827",
+        boxShadow: "0 12px 30px -8px rgba(15, 23, 42, 0.14)",
       };
   const tooltipLabelStyle = {
-    color: isDark ? "#E2E8F0" : "#0F172A",
+    color: isDark ? "#F8FAFC" : "#111827",
     fontWeight: 600,
+    marginBottom: "4px",
+  };
+  const tooltipItemStyle = {
+    fontVariantNumeric: "tabular-nums",
+    padding: "2px 0",
   };
 
   const primaryEmerald = "#00B386";
@@ -170,6 +186,12 @@ export function AnalyticsCharts({
                   <Tooltip
                     contentStyle={tooltipStyle}
                     labelStyle={tooltipLabelStyle}
+                    itemStyle={tooltipItemStyle}
+                    cursor={{
+                      stroke: isDark ? "rgba(255,255,255,0.2)" : "#CBD5E1",
+                      strokeWidth: 1,
+                      strokeDasharray: "3 3",
+                    }}
                     formatter={(val: unknown, name: string) => [
                       formatINR(Number(val ?? 0)),
                       name,
@@ -246,6 +268,12 @@ export function AnalyticsCharts({
                   <Tooltip
                     contentStyle={tooltipStyle}
                     labelStyle={tooltipLabelStyle}
+                    itemStyle={tooltipItemStyle}
+                    cursor={{
+                      fill: isDark
+                        ? "rgba(255,255,255,0.04)"
+                        : "rgba(15,23,42,0.04)",
+                    }}
                     formatter={(val: unknown) => [
                       formatINR(Number(val ?? 0), { showSign: true }),
                       "Net P&L",
@@ -274,7 +302,15 @@ export function AnalyticsCharts({
       )}
 
       {/* Segment & Broker Contribution */}
-      {showDeep && (
+      {showDeep && !isProActive && onRequirePro && (
+        <ProGateBanner
+          title="Deep Performance & Discipline Analytics (PRO)"
+          description="Segment Contribution, Strategy-Wise After-Tax ROI, Cost of Mistakes, and Expiry vs Non-Expiry breakdowns unlock with ArthaDesk Pro Pass."
+          onUnlock={() => onRequirePro("Unlock Full History & Analytics")}
+        />
+      )}
+
+      {showDeep && isProActive && (
       <>
       <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-[#0f172a]/90 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] lg:col-span-7">
