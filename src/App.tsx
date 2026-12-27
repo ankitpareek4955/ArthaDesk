@@ -35,7 +35,14 @@ import { DayDetailDrawer, type DrawerTab } from "./components/DayDetailDrawer";
 import { FeeProfileModal } from "./components/FeeProfileModal";
 import { GetStartedChecklist } from "./components/GetStartedChecklist";
 import { SectionErrorBoundary } from "./components/SectionErrorBoundary";
-import type { LayoutMode, WorkspaceView } from "./components/HeaderBar";
+import {
+  MobileBottomNav,
+  MobileSummaryStrip,
+  MobileTopHeader,
+  MobileUnderlinedTabs,
+  type LayoutMode,
+  type WorkspaceView,
+} from "./components/HeaderBar";
 import { ImportBackupModal } from "./components/ImportBackupModal";
 import { LedgerTable } from "./components/LedgerTable";
 import { LotRiskCalcModal } from "./components/LotRiskCalcModal";
@@ -1258,6 +1265,38 @@ export function App() {
   };
   const currentPageTitle = pageTitleMap[sidebarPage] ?? "Overview";
 
+  const mobileTitleMap: Record<SidebarPageId, string> = {
+    OVERVIEW: "Overview",
+    BROKERS: "Brokers",
+    CHARTS: "Charts",
+    CALENDAR: "Calendar",
+    ANALYTICS: "Stats",
+    ML_PROOF: "Proof",
+    LEDGER: "Ledger",
+    GET_STARTED: "Setup",
+    BROKER_FOCUS: selectedBroker,
+  };
+  const mobilePageTitle = mobileTitleMap[sidebarPage] ?? "Overview";
+  const mobileDisplayName =
+    (typeof user?.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name.trim()
+      : "") ||
+    user?.email?.split("@")[0] ||
+    (isDemoMode ? "Guest Demo" : "Trader");
+  const mobileUserInitial =
+    mobileDisplayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() || "")
+      .join("") || "AD";
+  const mobileAvatarUrl =
+    typeof user?.user_metadata?.avatar_url === "string"
+      ? user.user_metadata.avatar_url
+      : typeof user?.user_metadata?.picture === "string"
+      ? user.user_metadata.picture
+      : null;
+
   const handleOpenDayDrawer = (isoDate: string) => {
     setEditingEntry(null);
     setDrawerBrokerOverride(activeView === "BROKER" ? selectedBroker : null);
@@ -1310,8 +1349,52 @@ export function App() {
           onDismiss={handleDismissVerify}
         />
       )}
-      <div className="min-h-screen overflow-x-clip bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0B1220] dark:text-slate-100">
-        <div className="mx-auto flex w-full max-w-[1440px] gap-5 px-3 py-3 sm:px-5 sm:py-5">
+      <div className="min-h-dvh overflow-x-clip bg-[#F6F7F9] text-slate-900 transition-colors duration-200 dark:bg-[#0B1220] dark:text-slate-100">
+        {/* Groww-Style Mobile Top Header (< md) */}
+        <MobileTopHeader
+          title={mobilePageTitle}
+          isDemoMode={effectiveMode === "DEMO"}
+          userInitial={mobileUserInitial}
+          avatarUrl={mobileAvatarUrl}
+          hasKillSwitch={killSwitchStatus.active}
+          onOpenMenu={() => setMobileNavOpen(true)}
+          onOpenSearch={() => setCommandPaletteOpen(true)}
+          onToggleWorkspaceMode={() =>
+            handleWorkspaceModeChange(effectiveMode === "REAL" ? "DEMO" : "REAL")
+          }
+          onOpenProfile={() => {
+            setProfileModalTab("OVERVIEW");
+            setProfileModalOpen(true);
+          }}
+        />
+
+        {/* Groww-Style Sticky Swipeable Underlined Tabs (< md) */}
+        <MobileUnderlinedTabs
+          activeTab={sidebarPage}
+          onSelectTab={(tab) => handleNavigateSidebarPage(tab)}
+        />
+
+        {/* Groww-Style Horizontal Snap-Peek KPI Strip on Overview, Slim Ticker on inner tabs (< md) */}
+        {sidebarPage !== "GET_STARTED" && (
+          <MobileSummaryStrip
+            isOverview={sidebarPage === "OVERVIEW"}
+            netPnl={kpi.netTradingPnl}
+            roiPct={kpi.roiPct}
+            totalBalance={kpi.currentTotalBalance}
+            tradingCapital={kpi.tradingCapital}
+            grossPnl={kpi.grossTradingPnl}
+            totalCharges={kpi.totalCharges}
+            winRatePct={kpi.winRatePct}
+            winDays={kpi.winDays}
+            lossDays={kpi.lossDays}
+            onTapNet={() => handleNavigateSidebarPage("ANALYTICS")}
+            onTapBalance={() => handleNavigateSidebarPage("BROKERS")}
+            onTapGross={() => handleNavigateSidebarPage("ANALYTICS")}
+            onTapWinRate={() => handleNavigateSidebarPage("LEDGER")}
+          />
+        )}
+
+        <div className="mx-auto flex w-full max-w-[1440px] gap-5 px-3 pb-3 pt-1 sm:px-5 sm:py-5">
           {/* Left Vertical Floating Sidebar Navigation */}
           <SidebarNav
             activePage={sidebarPage}
@@ -1387,9 +1470,9 @@ export function App() {
 
           {/* Main Content Area */}
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* Minimal Top Action Strip */}
-            <header className="safe-top-pad mb-4 flex flex-col gap-3 sm:mb-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Minimal Top Action Strip (Desktop title/actions >= md; mobile filter pills stay visible) */}
+            <header className="mb-3 flex flex-col gap-2.5 md:mb-5 md:gap-3">
+              <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <button
                     type="button"
@@ -1464,11 +1547,21 @@ export function App() {
                 </div>
               </div>
 
-              {/* Rounded-Full Filter Pill Strip */}
+              {/* Rounded-Full Filter Pill Strip (single swipeable row on mobile) */}
               {sidebarPage !== "GET_STARTED" && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar md:flex-wrap md:overflow-visible md:pb-0">
+                  {/* Quick Log Trade Pill on Mobile (< md) */}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenQuickTrade()}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full bg-blue-600 px-3.5 text-xs font-semibold text-white shadow-xs transition active:scale-[0.97] md:hidden"
+                  >
+                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                    <span>Log</span>
+                  </button>
+
                   {/* Timeframe Dropdown Pill */}
-                  <label className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs shadow-xs transition hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700">
+                  <label className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs shadow-xs transition hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700">
                     <span className="text-slate-500 dark:text-slate-400">Timeframe:</span>
                     <select
                       value={timeframe}
@@ -1566,7 +1659,7 @@ export function App() {
                   )}
 
                   {/* Broker Dropdown Pill */}
-                  <label className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs shadow-xs transition hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700">
+                  <label className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs shadow-xs transition hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700">
                     <span className="text-slate-500 dark:text-slate-400">Broker:</span>
                     <select
                       value={activeFilter}
@@ -1597,7 +1690,7 @@ export function App() {
                   </label>
 
                   {/* Board Layout Selector Pill */}
-                  <label className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs shadow-xs transition hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700">
+                  <label className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs shadow-xs transition hover:border-slate-300 dark:border-[#1F2937] dark:bg-[#111827] dark:hover:border-slate-700">
                     <span className="text-slate-500 dark:text-slate-400">Board:</span>
                     <select
                       value={layoutMode}
@@ -1619,7 +1712,7 @@ export function App() {
               )}
             </header>
 
-            <main className="flex-1 space-y-5 pb-20 lg:pb-10">
+            <main className="main-mobile-pb flex-1 space-y-5">
         {killSwitchStatus.active && (
           <div className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-rose-500/80 bg-rose-50 px-5 py-4 text-rose-900 shadow-lg shadow-rose-600/10 dark:border-rose-500/70 dark:bg-rose-950/70 dark:text-rose-100 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3">
@@ -2407,6 +2500,12 @@ export function App() {
           externalOpenToken={arthaChatOpenToken}
         />
       </SectionErrorBoundary>
+
+      {/* Fixed 4-Item Groww-Style Mobile Bottom Nav (< md) */}
+      <MobileBottomNav
+        activePage={sidebarPage}
+        onSelectPage={(page) => handleNavigateSidebarPage(page)}
+      />
       </div>
     </>
   );

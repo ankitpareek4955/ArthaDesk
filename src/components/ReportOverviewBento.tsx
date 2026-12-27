@@ -399,8 +399,8 @@ export function ReportOverviewBento({
     <div className="space-y-5">
       {/* Top Row Bento: 2x3 KPI + Sparklines (7 cols) | Tall Vertical Activity Chart (5 cols) */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Left: 2 rows x 3 cols KPI Grid */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:col-span-7">
+        {/* Left: 2 rows x 3 cols KPI Grid (Desktop >= md; mobile uses horizontal snap-peek strip) */}
+        <div className="hidden grid-cols-1 gap-4 sm:grid-cols-2 md:grid md:grid-cols-3 xl:col-span-7">
           {/* KPI 1: Total Balance */}
           <button
             type="button"
@@ -584,7 +584,7 @@ export function ReportOverviewBento({
             </div>
           </div>
 
-          <div className="mt-4 h-[215px] w-full">
+          <div className="mt-4 h-[200px] w-full sm:h-[215px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={activityData.buckets}

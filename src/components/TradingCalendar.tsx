@@ -105,7 +105,7 @@ export function TradingCalendar({
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200/75 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827]">
+    <section className="rounded-2xl border border-slate-200/75 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827] sm:p-5">
       {/* Header */}
       <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-700/60 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2.5">
@@ -214,22 +214,23 @@ export function TradingCalendar({
       </div>
 
       {/* Weekday Headers */}
-      <div className="mt-3 grid grid-cols-7 gap-1.5 text-center font-num text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+      <div className="mt-3 grid grid-cols-7 gap-0.5 text-center font-num text-[10px] font-semibold uppercase tracking-wider text-slate-500 sm:gap-1.5">
         {WEEKDAYS.map((w) => (
-          <div key={w} className="py-1">
-            {w}
+          <div key={w} className="truncate py-1">
+            <span className="sm:hidden">{w.slice(0, 1)}</span>
+            <span className="hidden sm:inline">{w}</span>
           </div>
         ))}
       </div>
 
       {/* Day Grid */}
-      <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+      <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
         {cells.map((iso, idx) => {
           if (!iso) {
             return (
               <div
                 key={`empty-${idx}`}
-                className="min-h-[54px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[84px]"
+                className="min-h-[48px] rounded-lg bg-slate-50/70 dark:bg-[#0B0E14]/40 sm:min-h-[84px]"
               />
             );
           }
@@ -267,7 +268,7 @@ export function TradingCalendar({
               key={iso}
               type="button"
               onClick={() => onSelectDate(iso)}
-              className={`group relative flex min-h-[54px] flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition sm:min-h-[84px] sm:p-2 ${cellStyle} ${
+              className={`group relative flex min-h-[48px] flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition active:scale-[0.97] sm:min-h-[84px] sm:p-2 ${cellStyle} ${
                 isSelected
                   ? "ring-2 ring-emerald-500 dark:ring-1 dark:ring-[#00D09C]"
                   : ""

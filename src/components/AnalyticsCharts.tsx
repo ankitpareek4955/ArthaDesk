@@ -152,7 +152,7 @@ export function AnalyticsCharts({
             </button>
           </div>
 
-          <div className="mt-4 h-[260px] w-full">
+          <div className="mt-4 h-[210px] w-full md:h-[260px]">
             {equityCurve.length === 0 ? (
               <div className="flex h-full items-center justify-center text-xs text-slate-500">
                 Log deposits or trades to render the equity curve.
@@ -240,7 +240,7 @@ export function AnalyticsCharts({
             </div>
           </div>
 
-          <div className="mt-4 h-[260px] w-full">
+          <div className="mt-4 h-[210px] w-full md:h-[260px]">
             {monthlyPnl.length === 0 ? (
               <div className="flex h-full items-center justify-center text-xs text-slate-500">
                 No trade entries for this view yet.

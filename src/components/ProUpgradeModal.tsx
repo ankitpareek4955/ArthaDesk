@@ -203,7 +203,7 @@ export function ProUpgradeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-md transition-opacity duration-200 sm:p-5"
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/75 backdrop-blur-md transition-opacity duration-200 md:items-center md:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pro-upgrade-modal-title"
@@ -213,10 +213,13 @@ export function ProUpgradeModal({
     >
       {/* Distinct Gradient Border Shell */}
       <div
-        className="w-full max-w-2xl rounded-3xl bg-gradient-to-br from-[#00B386]/55 via-amber-400/45 to-[#00B386]/30 p-[1.5px] shadow-[0_24px_80px_-16px_rgba(0,179,134,0.35)] transition-transform duration-200"
+        className="w-full rounded-t-3xl bg-gradient-to-br from-[#00B386]/55 via-amber-400/45 to-[#00B386]/30 p-[1.5px] pb-0 shadow-[0_24px_80px_-16px_rgba(0,179,134,0.35)] transition-transform duration-200 md:max-w-2xl md:rounded-3xl md:pb-[1.5px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="max-h-[92vh] overflow-y-auto rounded-[22px] bg-white p-5 dark:bg-[#0B1118] sm:p-7">
+        <div className="flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[22px] bg-white dark:bg-[#0B1118] md:max-h-[92vh] md:rounded-[22px]">
+          <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600 md:hidden" />
+
+          <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-7 sm:pb-5">
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5">
@@ -386,8 +389,10 @@ export function ProUpgradeModal({
             </div>
           )}
 
-          {/* Primary Razorpay CTA */}
-          <div className="mt-5 space-y-2.5">
+          </div>
+
+          {/* Sticky Primary Razorpay CTA Footer (always visible above mobile fold) */}
+          <div className="sheet-safe-pb shrink-0 space-y-2 border-t border-slate-200/80 bg-white/95 px-4 pt-3 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#0B1118]/95 sm:px-7 sm:pb-6 sm:pt-4">
             <button
               type="button"
               disabled={busy}
@@ -401,7 +406,7 @@ export function ProUpgradeModal({
                   : !user
                   ? `Sign In to Pay ₹${activeRupees} with Razorpay`
                   : isProActive
-                  ? `Extend +${activePlan.duration_days} Days · Pay ₹${activeRupees} with Razorpay`
+                  ? `Extend +${activePlan.duration_days} Days · Pay ₹${activeRupees}`
                   : `Pay ₹${activeRupees} with Razorpay`}
               </span>
             </button>

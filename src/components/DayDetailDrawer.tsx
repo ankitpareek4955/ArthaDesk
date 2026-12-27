@@ -512,9 +512,10 @@ export function DayDetailDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm dark:bg-black/75">
-      <div className="flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14]">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-[#1A1F29] sm:px-5 sm:py-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm dark:bg-black/75 md:items-stretch md:justify-end">
+      <div className="sheet-safe-pb flex h-[90dvh] w-full flex-col overflow-hidden overscroll-contain rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-[#1C212C] dark:bg-[#0B0E14] md:h-full md:max-w-xl md:rounded-none md:border-l md:border-t-0 md:pb-0">
+        <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600 md:hidden" />
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-[#1A1F29] sm:px-5 sm:py-4">
           <div>
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               {editingEntry

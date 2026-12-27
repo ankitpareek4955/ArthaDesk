@@ -1648,3 +1648,387 @@ export function HeaderBar({
     </>
   );
 }
+
+/* ============================================================================
+ * Dedicated Groww-style Mobile App Chrome (< md / 768px only)
+ * Reused cleanly inside App.tsx alongside the desktop SidebarNav shell.
+ * ============================================================================ */
+
+export interface MobileTopHeaderProps {
+  title: string;
+  isDemoMode: boolean;
+  userInitial: string;
+  avatarUrl?: string | null;
+  hasKillSwitch: boolean;
+  onOpenMenu: () => void;
+  onOpenSearch: () => void;
+  onToggleWorkspaceMode: () => void;
+  onOpenProfile: () => void;
+}
+
+export function MobileTopHeader({
+  title,
+  isDemoMode,
+  userInitial,
+  avatarUrl,
+  hasKillSwitch,
+  onOpenMenu,
+  onOpenSearch,
+  onToggleWorkspaceMode,
+  onOpenProfile,
+}: MobileTopHeaderProps) {
+  return (
+    <header className="safe-top-pad sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95 md:hidden">
+      <div className="flex h-14 items-center justify-between gap-2 px-3">
+        {/* Left: 32px ArthaDesk Logo (opens drawer) + short bold section title */}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            aria-label="Open navigation menu"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition active:scale-[0.96]"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-blue-500 text-white shadow-xs shadow-blue-600/20">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-[18px] w-[18px]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 16L9.5 10.5L13 14L20 7"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M15.5 7H20V11.5"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+          </button>
+
+          <h1 className="font-display truncate text-[17px] font-bold tracking-tight text-slate-900 dark:text-white">
+            {title}
+          </h1>
+        </div>
+
+        {/* Right: compact >=40px tap targets — Search, Real/Demo dot pill, Avatar */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="Search trades and brokers"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 active:scale-[0.96] dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <Search className="h-[18px] w-[18px]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleWorkspaceMode}
+            aria-label={isDemoMode ? "Switch to Real Desk" : "Switch to Demo Mode"}
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-[0.96] ${
+              isDemoMode
+                ? "border-amber-300/70 bg-amber-50 text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300"
+                : "border-emerald-300/70 bg-emerald-50 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isDemoMode ? "bg-amber-500" : "bg-emerald-500"
+              }`}
+            />
+            <span>{isDemoMode ? "Demo" : "Real"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label="Open profile and settings"
+            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-[0.96]"
+          >
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt="Account"
+                className="h-8 w-8 rounded-full border border-slate-200 object-cover dark:border-slate-700"
+              />
+            ) : (
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 font-num text-[11px] font-semibold text-white dark:bg-blue-500/20 dark:text-blue-300">
+                {userInitial}
+              </span>
+            )}
+            {hasKillSwitch && (
+              <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-rose-500 dark:border-slate-950" />
+            )}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export interface MobileSummaryStripProps {
+  isOverview: boolean;
+  netPnl: number;
+  roiPct: number;
+  totalBalance: number;
+  tradingCapital: number;
+  grossPnl: number;
+  totalCharges: number;
+  winRatePct: number;
+  winDays: number;
+  lossDays: number;
+  onTapNet?: () => void;
+  onTapBalance?: () => void;
+  onTapGross?: () => void;
+  onTapWinRate?: () => void;
+}
+
+export function MobileSummaryStrip({
+  isOverview,
+  netPnl,
+  roiPct,
+  totalBalance,
+  tradingCapital,
+  grossPnl,
+  totalCharges,
+  winRatePct,
+  winDays,
+  lossDays,
+  onTapNet,
+  onTapBalance,
+  onTapGross,
+  onTapWinRate,
+}: MobileSummaryStripProps) {
+  const isNetPos = netPnl >= 0;
+  const isGrossPos = grossPnl >= 0;
+
+  if (!isOverview) {
+    return (
+      <div className="border-b border-slate-200/70 bg-slate-50/90 px-4 py-2 dark:border-slate-800 dark:bg-slate-900/70 md:hidden">
+        <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap text-[11px] no-scrollbar">
+          <span className="inline-flex shrink-0 items-center gap-1 text-slate-500 dark:text-slate-400">
+            <span>NET P&amp;L</span>
+            <strong
+              className={`font-num tabular-nums font-semibold ${
+                isNetPos
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-rose-600 dark:text-rose-400"
+              }`}
+            >
+              {formatINR(netPnl, { showSign: true, decimals: 0 })}
+            </strong>
+          </span>
+          <span className="text-slate-300 dark:text-slate-700">·</span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-slate-500 dark:text-slate-400">
+            <span>FEES</span>
+            <strong className="font-num tabular-nums font-semibold text-amber-700 dark:text-amber-300">
+              -{formatINR(totalCharges, { decimals: 0 })}
+            </strong>
+          </span>
+          <span className="text-slate-300 dark:text-slate-700">·</span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-slate-500 dark:text-slate-400">
+            <span>WR</span>
+            <strong className="font-num tabular-nums font-semibold text-slate-900 dark:text-white">
+              {winRatePct.toFixed(0)}%
+            </strong>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory px-4 py-3 no-scrollbar md:hidden">
+      <button
+        type="button"
+        onClick={onTapNet}
+        className="min-w-[44%] max-w-[48%] shrink-0 snap-start rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition active:scale-[0.98] dark:border-slate-800 dark:bg-[#111827]"
+      >
+        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          NET P&amp;L
+        </p>
+        <p className="font-num tabular-nums mt-1 truncate text-[15px] font-bold text-slate-900 dark:text-white">
+          {formatINR(netPnl, { showSign: true, decimals: 0 })}
+        </p>
+        <p
+          className={`font-num tabular-nums mt-0.5 truncate whitespace-nowrap text-[11px] font-medium ${
+            isNetPos
+              ? "text-emerald-600 dark:text-emerald-400"
+              : "text-rose-600 dark:text-rose-400"
+          }`}
+        >
+          {roiPct >= 0 ? "+" : ""}
+          {roiPct.toFixed(2)}% ROI
+        </p>
+      </button>
+
+      <button
+        type="button"
+        onClick={onTapBalance}
+        className="min-w-[44%] max-w-[48%] shrink-0 snap-start rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition active:scale-[0.98] dark:border-slate-800 dark:bg-[#111827]"
+      >
+        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          BALANCE
+        </p>
+        <p className="font-num tabular-nums mt-1 truncate text-[15px] font-bold text-slate-900 dark:text-white">
+          {formatINR(totalBalance, { decimals: 0 })}
+        </p>
+        <p className="font-num tabular-nums mt-0.5 truncate whitespace-nowrap text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          Cap {formatINR(tradingCapital, { decimals: 0, compact: true })}
+        </p>
+      </button>
+
+      <button
+        type="button"
+        onClick={onTapGross}
+        className="min-w-[44%] max-w-[48%] shrink-0 snap-start rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition active:scale-[0.98] dark:border-slate-800 dark:bg-[#111827]"
+      >
+        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          GROSS &amp; FEES
+        </p>
+        <p className="font-num tabular-nums mt-1 truncate text-[15px] font-bold text-slate-900 dark:text-white">
+          {formatINR(grossPnl, { showSign: true, decimals: 0 })}
+        </p>
+        <p
+          className={`font-num tabular-nums mt-0.5 truncate whitespace-nowrap text-[11px] font-medium ${
+            isGrossPos ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"
+          }`}
+        >
+          Fee -{formatINR(totalCharges, { decimals: 0 })}
+        </p>
+      </button>
+
+      <button
+        type="button"
+        onClick={onTapWinRate}
+        className="min-w-[44%] max-w-[48%] shrink-0 snap-start rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition active:scale-[0.98] dark:border-slate-800 dark:bg-[#111827]"
+      >
+        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          WIN RATE
+        </p>
+        <p className="font-num tabular-nums mt-1 truncate text-[15px] font-bold text-slate-900 dark:text-white">
+          {winRatePct.toFixed(1)}%
+        </p>
+        <p className="font-num tabular-nums mt-0.5 truncate whitespace-nowrap text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+          {winDays}W · <span className="text-rose-500 dark:text-rose-400">{lossDays}L</span>
+        </p>
+      </button>
+    </div>
+  );
+}
+
+export type MobileTabKey =
+  | "OVERVIEW"
+  | "LEDGER"
+  | "BROKERS"
+  | "CALENDAR"
+  | "ANALYTICS"
+  | "ML_PROOF";
+
+const MOBILE_TABS: { id: MobileTabKey; label: string }[] = [
+  { id: "OVERVIEW", label: "Overview" },
+  { id: "LEDGER", label: "Positions" },
+  { id: "BROKERS", label: "Brokers" },
+  { id: "CALENDAR", label: "Calendar" },
+  { id: "ANALYTICS", label: "Analytics" },
+  { id: "ML_PROOF", label: "Proof" },
+];
+
+export function MobileUnderlinedTabs({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: string;
+  onSelectTab: (tab: MobileTabKey) => void;
+}) {
+  return (
+    <div className="sticky top-[calc(56px+env(safe-area-inset-top,0px))] z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95 md:hidden">
+      <div className="flex items-center overflow-x-auto px-2 no-scrollbar">
+        {MOBILE_TABS.map((t) => {
+          const isActive =
+            activeTab === t.id ||
+            (t.id === "BROKERS" && activeTab === "BROKER_FOCUS");
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onSelectTab(t.id)}
+              className={`relative shrink-0 whitespace-nowrap px-3 py-3 text-[15px] transition active:scale-[0.98] ${
+                isActive
+                  ? "font-semibold text-blue-600 dark:text-blue-400"
+                  : "font-medium text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <span>{t.label}</span>
+              {isActive && (
+                <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-blue-600 dark:bg-blue-400" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function MobileBottomNav({
+  activePage,
+  onSelectPage,
+}: {
+  activePage: string;
+  onSelectPage: (page: "OVERVIEW" | "LEDGER" | "BROKERS" | "ANALYTICS") => void;
+}) {
+  const navItems: {
+    id: "OVERVIEW" | "LEDGER" | "BROKERS" | "ANALYTICS";
+    label: string;
+    icon: typeof Home;
+  }[] = [
+    { id: "OVERVIEW", label: "Overview", icon: Home },
+    { id: "LEDGER", label: "Ledger", icon: ListOrdered },
+    { id: "BROKERS", label: "Brokers", icon: Briefcase },
+    { id: "ANALYTICS", label: "Analytics", icon: BarChart3 },
+  ];
+
+  return (
+    <nav
+      aria-label="Mobile bottom navigation"
+      className="safe-bottom-pad fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/95 md:hidden"
+    >
+      <div className="grid grid-cols-4">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active =
+            activePage === item.id ||
+            (item.id === "BROKERS" && activePage === "BROKER_FOCUS") ||
+            (item.id === "ANALYTICS" && activePage === "ML_PROOF") ||
+            (item.id === "OVERVIEW" && activePage === "CHARTS");
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectPage(item.id)}
+              className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 transition active:scale-[0.96] ${
+                active
+                  ? "text-blue-600 dark:text-blue-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <Icon className={`h-5 w-5 ${active ? "stroke-[2.3]" : "stroke-[1.8]"}`} />
+              <span className={`text-[11px] leading-tight ${active ? "font-semibold" : "font-medium"}`}>
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}

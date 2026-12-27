@@ -17,7 +17,7 @@ import {
   type EnrichedLedgerEntry,
   type EntryType,
 } from "../types/trading";
-import { formatDateIN, formatINR, formatPct, getTodayIST } from "../utils/formatters";
+import { BROKER_THEMES, formatDateIN, formatINR, formatPct, getTodayIST } from "../utils/formatters";
 import { getEntrySignedImpact } from "../utils/ledgerAnalytics";
 import { BrokerBadge } from "./BrokerBadge";
 import { ProGateBanner, ProLockBadge } from "./ProLockBadge";
@@ -295,7 +295,96 @@ export function LedgerTable({
         </div>
       )}
 
-      <div className="mt-3 max-h-[560px] overflow-auto">
+      {/* Mobile Groww-Style Stacked Trade Row List (< md) */}
+      <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800/80 md:hidden">
+        {filteredRows.length === 0 ? (
+          <p className="py-10 text-center text-xs text-slate-500">
+            No ledger entries match the current filters.
+          </p>
+        ) : (
+          filteredRows.map((row) => {
+            const impact = getEntrySignedImpact(row);
+            const isHoliday = row.entry_type === "HOLIDAY";
+            const isCapFlow =
+              row.entry_type === "DEPOSIT" || row.entry_type === "WITHDRAWAL";
+            const bTheme = BROKER_THEMES[row.broker_name];
+            const titleText =
+              row.notes?.trim() ||
+              row.strategy?.trim() ||
+              row.segment?.trim() ||
+              row.entry_type;
+            const subParts = [
+              row.broker_name,
+              row.segment || row.entry_type,
+              formatDateIN(row.entry_date).replace(/ \d{4}$/, ""),
+            ].filter(Boolean);
+
+            return (
+              <button
+                key={`mob-${row.id}`}
+                type="button"
+                onClick={() => onEditEntry(row)}
+                className="flex min-h-[64px] w-full items-center justify-between gap-3 py-3 text-left transition active:scale-[0.99]"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-num text-[11px] font-bold text-white"
+                    style={{
+                      backgroundColor: isHoliday
+                        ? "#D97706"
+                        : isCapFlow
+                        ? "#6366F1"
+                        : bTheme.hex,
+                    }}
+                  >
+                    {isHoliday
+                      ? "HL"
+                      : isCapFlow
+                      ? row.entry_type === "DEPOSIT"
+                        ? "IN"
+                        : "OU"
+                      : row.broker_name.slice(0, 2).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                      {titleText}
+                    </p>
+                    <p className="truncate text-[12px] text-slate-500 dark:text-slate-400">
+                      {subParts.join(" · ")}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="shrink-0 text-right">
+                  <p
+                    className={`font-num tabular-nums text-[14px] font-bold ${
+                      isHoliday
+                        ? "text-amber-600 dark:text-amber-400"
+                        : isCapFlow
+                        ? "text-indigo-600 dark:text-indigo-300"
+                        : impact >= 0
+                        ? "text-emerald-600 dark:text-[#00D09C]"
+                        : "text-rose-600 dark:text-rose-400"
+                    }`}
+                  >
+                    {isHoliday
+                      ? "Closed"
+                      : formatINR(impact, { showSign: true, decimals: 0 })}
+                  </p>
+                  {row.charges > 0 && (
+                    <p className="font-num tabular-nums text-[11px] text-amber-700 dark:text-amber-300/90">
+                      Fee -{formatINR(row.charges, { decimals: 0 })}
+                    </p>
+                  )}
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+
+      {/* Full Multi-Column Table (Desktop >= md) */}
+      <div className="mt-3 hidden max-h-[560px] overflow-auto md:block">
         <table className="w-full min-w-[1160px] border-collapse text-left text-xs">
           <thead className="sticky top-0 z-10 bg-white dark:bg-[#111827]">
             <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-700/70 dark:text-slate-400">

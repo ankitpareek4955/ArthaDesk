@@ -355,13 +355,14 @@ export function ProfileDashboardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm dark:bg-black/80 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm dark:bg-black/80 md:items-center md:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-[calc(100vw-24px)] max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700/70 dark:bg-[#0b1120]"
+        className="sheet-safe-pb flex max-h-[90dvh] w-full flex-col overflow-hidden overscroll-contain rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700/70 dark:bg-[#0b1120] md:max-h-[90vh] md:max-w-5xl md:rounded-2xl md:pb-0"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600 md:hidden" />
         {/* Top Profile Identity Header */}
         <div className="border-b border-slate-200 bg-slate-50/80 px-5 py-4 dark:border-slate-700/60 dark:bg-[#0f172a]/95">
           <div className="flex flex-wrap items-start justify-between gap-4">

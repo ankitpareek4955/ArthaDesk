@@ -662,7 +662,7 @@ export function ArthaChat({
                 ? "Open ArthaChat Trading Coach"
                 : "ArthaChat AI Coach requires ArthaDesk Pro Pass"
             }
-            className={`relative inline-flex h-12 w-12 items-center justify-center rounded-full border bg-white text-xs font-semibold text-slate-900 shadow-lg transition hover:-translate-y-0.5 dark:bg-slate-900 dark:text-white dark:shadow-black/60 ${
+            className={`relative inline-flex h-12 w-12 items-center justify-center rounded-full border bg-white text-xs font-semibold text-slate-900 shadow-lg transition active:scale-[0.96] md:hover:-translate-y-0.5 dark:bg-slate-900 dark:text-white dark:shadow-black/60 ${
               !isProActive
                 ? "border-amber-500/45 shadow-amber-950/15 hover:border-amber-500 dark:border-amber-400/40 dark:hover:border-amber-400"
                 : "border-emerald-500/40 shadow-emerald-950/15 hover:border-emerald-500 dark:border-emerald-500/40 dark:hover:border-emerald-400"
@@ -672,9 +672,7 @@ export function ArthaChat({
                 : "md:h-auto md:w-auto md:gap-2 md:px-3.5 md:py-2"
             }`}
           >
-            <span
-              className={`absolute right-2.5 top-2.5 flex h-2.5 w-2.5 shrink-0 md:static`}
-            >
+            <span className="absolute right-1.5 top-1.5 flex h-2.5 w-2.5 shrink-0 md:static">
               <span
                 className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
                   !isProActive
@@ -728,9 +726,11 @@ export function ArthaChat({
 
           <aside
             role="dialog"
+            aria-modal="true"
             aria-label="ArthaChat F&O Trading Coach"
-            className="safe-bottom-pad fixed inset-x-0 bottom-0 flex h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-[#1E2430] dark:bg-[#0B0E14] sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:w-[440px] sm:max-w-full sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0"
+            className="sheet-safe-pb fixed inset-x-0 bottom-0 flex h-[85dvh] w-full flex-col overflow-hidden overscroll-contain rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-[#1E2430] dark:bg-[#0B0E14] sm:inset-y-0 sm:left-auto sm:right-0 sm:top-0 sm:h-full sm:w-[440px] sm:max-w-full sm:rounded-none sm:border-l sm:border-t-0 sm:pb-0"
           >
+            <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600 sm:hidden" />
             {/* Header */}
             <div className="relative border-b border-slate-200 bg-slate-50/90 px-4 py-3 dark:border-[#1A1F29] dark:bg-[#0E121A]">
               <div className="flex items-start justify-between gap-2">

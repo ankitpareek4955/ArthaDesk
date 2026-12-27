@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Check, Edit3, Zap } from "lucide-react";
 import type { BrokerFilter, BrokerName, BrokerStats } from "../types/trading";
-import { formatINR, formatPct } from "../utils/formatters";
+import { BROKER_THEMES, formatINR, formatPct } from "../utils/formatters";
 import { BrokerBadge } from "./BrokerBadge";
 import { ProLockBadge } from "./ProLockBadge";
 
@@ -181,8 +181,79 @@ export function BrokerMatrix({
         </div>
       )}
 
-      {/* Broker Cards Grid */}
-      <div className={`grid gap-4 ${gridColsClass}`}>
+      {/* Mobile Compact 2x2 Broker Card Grid (< md) */}
+      <div className="grid grid-cols-2 gap-3 md:hidden">
+        {stats.map((s) => {
+          const isSelected = activeFilter === s.broker.broker_name;
+          const isPnlPositive = s.netPnl >= 0;
+          const lockedSecondary = !isProActive && !s.broker.is_primary;
+          const theme = BROKER_THEMES[s.broker.broker_name];
+
+          return (
+            <button
+              key={`mob-b-${s.broker.id}`}
+              type="button"
+              onClick={() => {
+                if (lockedSecondary && onRequirePro) {
+                  onRequirePro("Unlock Multi-Broker Desk");
+                  return;
+                }
+                onToggleBrokerFilter(s.broker.broker_name);
+              }}
+              className={`flex min-h-[120px] flex-col justify-between rounded-2xl border p-3.5 text-left transition active:scale-[0.98] ${
+                isSelected
+                  ? "border-blue-500 bg-white ring-1 ring-blue-500/20 dark:border-blue-400/70 dark:bg-[#111827]"
+                  : "border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#1F2937] dark:bg-[#111827]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-num text-[10px] font-bold text-white"
+                  style={{ backgroundColor: theme.hex }}
+                >
+                  {s.broker.broker_name.slice(0, 2).toUpperCase()}
+                </span>
+                {lockedSecondary ? (
+                  <ProLockBadge compact />
+                ) : (
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      s.tradeCount > 0
+                        ? isPnlPositive
+                          ? "bg-emerald-500"
+                          : "bg-rose-500"
+                        : "bg-slate-300 dark:bg-slate-600"
+                    }`}
+                  />
+                )}
+              </div>
+
+              <div className="mt-2.5 min-w-0">
+                <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
+                  {s.broker.broker_name}
+                </p>
+                <p
+                  className={`font-num tabular-nums mt-0.5 truncate text-[14px] font-bold ${
+                    s.tradeCount === 0
+                      ? "text-slate-500 dark:text-slate-400"
+                      : isPnlPositive
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
+                  }`}
+                >
+                  {formatINR(s.netPnl, { showSign: true, decimals: 0 })}
+                </p>
+                <p className="font-num tabular-nums truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  Bal {formatINR(s.currentBalance, { decimals: 0, compact: true })}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Broker Cards Grid (Desktop >= md) */}
+      <div className={`hidden md:grid gap-4 ${gridColsClass}`}>
         {stats.map((s) => {
           const isSelected = activeFilter === s.broker.broker_name;
           const isPnlPositive = s.netPnl >= 0;

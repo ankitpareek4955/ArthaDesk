@@ -403,7 +403,7 @@ export function LandingPage({
 
   return (
     <div
-      className={`relative min-h-screen overflow-x-hidden transition-colors duration-300 ${
+      className={`relative min-h-dvh overflow-x-clip transition-colors duration-300 ${
         isDark
           ? "bg-[#030508] text-slate-100"
           : "bg-[#F8FAFC] bg-light-dot-grid text-[#0F172A]"
@@ -412,14 +412,14 @@ export function LandingPage({
       <StarfieldCanvas visible={isDark} />
 
       {/* Top Navigation Bar */}
-      <header className="relative z-20 border-b border-slate-200 bg-white/80 backdrop-blur-md dark:border-white/10 dark:bg-[#030508]/75">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 dark:border-white/15 dark:bg-white/[0.04]">
+      <header className="safe-top-pad sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur-md dark:border-white/10 dark:bg-[#030508]/80">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3.5 sm:h-16 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 dark:border-white/15 dark:bg-white/[0.04]">
               <Terminal className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-base tracking-tight text-slate-900 dark:text-white">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="font-display truncate text-sm tracking-tight text-slate-900 dark:text-white sm:text-base">
                 <strong className="font-bold">ARTHA</strong>
                 <span className="font-light text-slate-600 dark:text-slate-300">
                   DESK
@@ -431,14 +431,14 @@ export function LandingPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Global Sun / Moon Toggle */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
               title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:border-white/25 dark:hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:text-slate-900 active:scale-[0.96] dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:border-white/25 dark:hover:text-white sm:h-8 sm:w-8"
             >
               {isDark ? (
                 <Sun className="h-4 w-4 text-amber-300" />
@@ -468,24 +468,26 @@ export function LandingPage({
             <button
               type="button"
               onClick={onEnterGuestDemo}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:backdrop-blur-md dark:hover:border-white/25 dark:hover:bg-white/[0.07]"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 active:scale-[0.97] dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:backdrop-blur-md dark:hover:border-white/25 dark:hover:bg-white/[0.07] sm:px-3"
             >
-              Guest Demo
+              <span className="sm:hidden">Demo</span>
+              <span className="hidden sm:inline">Guest Demo</span>
             </button>
 
             <button
               type="button"
               onClick={onLaunchDashboard}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-[#03120D] dark:hover:bg-emerald-400"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 active:scale-[0.97] dark:bg-emerald-500 dark:text-[#03120D] dark:hover:bg-emerald-400 sm:gap-1.5 sm:px-3.5"
             >
-              <span>Launch Dashboard</span>
+              <span className="sm:hidden">Launch</span>
+              <span className="hidden sm:inline">Launch Dashboard</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-20 pt-14 sm:px-6 sm:pt-20">
+      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 sm:pb-20 sm:pt-20">
         {/* Centered 4-Broker Showcase Hero */}
         <section className="mx-auto max-w-3xl text-center">
           {/* Top Centerpiece: Sleek Pill Glass Broker Capsule */}
@@ -554,15 +556,15 @@ export function LandingPage({
           </div>
 
           {/* Brand Wordmark & Value Prop */}
-          <div className="mt-10 space-y-4">
-            <h1 className="font-display text-5xl tracking-[0.16em] text-slate-950 dark:text-white sm:text-6xl md:text-7xl">
+          <div className="mt-7 space-y-3 sm:mt-10 sm:space-y-4">
+            <h1 className="font-display text-4xl tracking-[0.14em] text-slate-950 dark:text-white sm:text-6xl sm:tracking-[0.16em] md:text-7xl">
               <span className="font-bold">ARTHA</span>
               <span className="font-light text-slate-600 dark:text-slate-300">
                 DESK
               </span>
             </h1>
 
-            <p className="font-display text-lg font-medium tracking-tight text-emerald-700 dark:text-emerald-400 sm:text-xl">
+            <p className="font-display text-base font-medium tracking-tight text-emerald-700 dark:text-emerald-400 sm:text-xl">
               The Unified F&amp;O &amp; Equity Trading Ledger
             </p>
 
@@ -574,29 +576,29 @@ export function LandingPage({
           </div>
 
           {/* Dual CTA Buttons */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+          <div className="mt-6 flex flex-col items-stretch justify-center gap-2.5 sm:mt-8 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3.5">
             <button
               type="button"
               onClick={onLaunchDashboard}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-[#03120D] dark:shadow-[0_0_32px_-8px_rgba(16,185,129,0.7)] dark:hover:bg-emerald-400"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.98] dark:bg-emerald-500 dark:text-[#03120D] dark:shadow-[0_0_32px_-8px_rgba(16,185,129,0.7)] dark:hover:bg-emerald-400"
             >
-              <span>Launch Dashboard</span>
+              <span>Open Real Desk</span>
               <ArrowRight className="h-4 w-4" />
             </button>
 
             <button
               type="button"
               onClick={onEnterGuestDemo}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-medium text-slate-800 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-100 dark:backdrop-blur-md dark:hover:border-white/30 dark:hover:bg-white/[0.08]"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-medium text-slate-800 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 active:scale-[0.98] dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-100 dark:backdrop-blur-md dark:hover:border-white/30 dark:hover:bg-white/[0.08]"
             >
-              <span>Explore Guest Demo</span>
+              <span>Try Live Demo</span>
             </button>
           </div>
         </section>
 
         {/* Below the Fold: Day-Wise P&L Calendar Preview Card */}
-        <section className="mx-auto mt-16 max-w-4xl">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-lg shadow-slate-200/60 dark:border-white/10 dark:bg-white/[0.03] dark:shadow-none dark:backdrop-blur-md sm:p-6">
+        <section className="mx-auto mt-10 max-w-4xl sm:mt-16">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-lg shadow-slate-200/60 dark:border-white/10 dark:bg-white/[0.03] dark:shadow-none dark:backdrop-blur-md sm:p-6">
             {/* Preview Header + Broker Toggle */}
             <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 dark:border-white/10 md:flex-row md:items-center">
               <div>
@@ -623,7 +625,7 @@ export function LandingPage({
               </div>
 
               {/* Clickable Broker Toggle */}
-              <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-[#05070B]">
+              <div className="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-1 no-scrollbar dark:border-white/10 dark:bg-[#05070B]">
                 {(
                   [
                     "ALL",
@@ -655,15 +657,18 @@ export function LandingPage({
             </div>
 
             {/* Weekday Header */}
-            <div className="mt-4 grid grid-cols-7 gap-1.5 text-center font-num text-[10px] uppercase tracking-wider text-slate-500">
+            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center font-num text-[10px] uppercase tracking-wider text-slate-500 sm:mt-4 sm:gap-1.5">
               {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => (
-                <div key={w}>{w}</div>
+                <div key={w} className="truncate">
+                  <span className="sm:hidden">{w.slice(0, 1)}</span>
+                  <span className="hidden sm:inline">{w}</span>
+                </div>
               ))}
             </div>
 
             {/* Dec 2026 Grid (Starts Tuesday -> 1 blank cell) */}
-            <div className="mt-2 grid grid-cols-7 gap-1.5">
-              <div className="min-h-[62px] rounded-lg bg-slate-50 dark:bg-white/[0.01]" />
+            <div className="mt-1.5 grid grid-cols-7 gap-0.5 sm:mt-2 sm:gap-1.5">
+              <div className="min-h-[46px] rounded-lg bg-slate-50 dark:bg-white/[0.01] sm:min-h-[62px]" />
               {PREVIEW_DECEMBER_DAYS.map((cell) => {
                 let net = 0;
                 let hasTrades = false;
@@ -707,7 +712,7 @@ export function LandingPage({
                     key={cell.day}
                     type="button"
                     onClick={() => setSelectedPreviewDay(cell.day)}
-                    className={`flex min-h-[62px] flex-col justify-between rounded-lg border p-1.5 text-left transition sm:p-2 ${style} ${
+                    className={`flex min-h-[46px] flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition sm:min-h-[62px] sm:p-2 ${style} ${
                       isSelected
                         ? "ring-2 ring-slate-900/20 dark:ring-1 dark:ring-white/50"
                         : ""

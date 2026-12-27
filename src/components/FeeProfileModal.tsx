@@ -82,13 +82,14 @@ export function FeeProfileModal({
   const sampleNet = Number((sampleGross - sampleEstimate.total).toFixed(2));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-sm md:items-center md:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Editable Statutory Fee Profiles"
-        className="flex max-h-[88vh] w-[calc(100vw-24px)] max-w-xl flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl dark:border-white/[0.1] dark:bg-[#151B23]"
+        className="sheet-safe-pb flex max-h-[90dvh] w-full flex-col overflow-hidden overscroll-contain rounded-t-2xl border border-[#E5E7EB] bg-white shadow-2xl dark:border-white/[0.1] dark:bg-[#151B23] md:max-h-[88vh] md:max-w-xl md:rounded-2xl md:pb-0"
       >
+        <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600 md:hidden" />
         <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4 dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#00B386]/10 text-[#00B386]">
